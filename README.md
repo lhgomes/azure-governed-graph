@@ -55,7 +55,7 @@ After a change is published, new outcomes can be observed through the existing e
 The framework never imports or defaults to a sample ([tested](tests/test_layering.py)).
 Domain inputs are explicit. The sample is selected through its deployment composition; it does not enable an offline application runtime.
 
-> **ILLUSTRATIVE - synthetic data.** All sample data is synthetic; no real organisation, member or personal data is used.
+> All sample data is synthetic; no real organisation, member or personal data is used.
 > The sample gives guidance, not financial or legal advice.
 
 ## Deploy and verify in Azure Public
@@ -109,6 +109,18 @@ These are the framework's contract. Each has a code enforcement point and a regr
 
 Also: guidance, not advice (option-level questions escalate), and an AI disclosure at the start of every session.
 
+## Results from the synthetic reference deployment
+
+**Development results — reported in the capstone review, 30 November 2026.** The following observations relate to the synthetic reference build, not current-release acceptance evidence or production guarantees.
+
+| Measure | Reported development result | Interpretation and limitations |
+|---|---:|---|
+| First spoken answer latency | **5.6 s (p95)** | Reported voice-response latency. The exact timing boundary, run date and sample count are not specified in the review summary; this is not an acknowledgement-latency or production SLO claim. |
+| Microsoft Decision 1.1 | **21 of 22** | Reported development evaluation result. Case definitions, rubric and deployed version are not specified in the review summary; this is not a general model-accuracy claim. |
+| Regression suite | **More than 2,000 tests** | Reported suite size, not a claim that every test was executed or passed in Azure for this commit. |
+
+Source: the capstone review summary (30 November 2026); these figures have not been independently reproduced for this revision. Underlying run records, dataset versions, exact timing definitions, source/deployment pins and test execution receipts remain private and must be verified in the authorized evidence store before relying on them for release acceptance. See the [evaluation evidence contract](docs/evaluation.md) and [validation status](docs/validation-status.md). No causal uplift, fairness certification or production readiness is claimed.
+
 ## Known limitations and validation status
 
 **Not production-validated.** GovernedGraph is an Azure Public reference implementation with a synthetic example, not a certified or supported production service. The repository contains regression and evaluation source and a deployment-independent documentation link check; none of these is evidence that Azure integration, safety or quality acceptance has passed. No current Azure end-to-end acceptance evidence has been published for this commit. The full gap-review, owner decision and publication path must be independently validated in the authorized Azure environment. Model quality, effectiveness, fairness, latency and operational cost must be measured for a specific deployed workload. See the [verification status](docs/validation-status.md) and [evaluation evidence contract](docs/evaluation.md).
@@ -147,8 +159,20 @@ integration or production acceptance. See the [limits to state with any result](
 
 | The sample | |
 |---|---|
+| [Pension transition sample](examples/pension_wtp/README.md) | Domain overview, components, deployment and demonstration entry points |
 | [Demo runbook](examples/pension_wtp/docs/demo-runbook.md) | Authorized Azure synthetic presenter with live AI persona role play and presenter take-over, channel probes and recovery |
 | [Member authentication](examples/pension_wtp/docs/api/member-authentication.md), [handover integration](examples/pension_wtp/docs/api/contact-centre.md) | Sample integration contracts |
+
+## External references
+
+These primary sources provide technical and domain context; they are not independent validation of GovernedGraph or evidence of regulatory compliance.
+
+- [Microsoft Learn — Microsoft Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/overview): managed agent platform and execution model.
+- [Microsoft Learn — Azure AI Search features and capabilities](https://learn.microsoft.com/en-us/azure/search/search-features-list): retrieval and search capabilities used for approved content.
+- [NIST — AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework): AI risk governance context, including the generative AI profile.
+- [Rijksoverheid — Transition to the new Dutch pension system](https://www.rijksoverheid.nl/themas/werk/pensioen/overgang-naar-nieuwe-pensioenstelsel): pension-domain context. See the [public-source register](examples/pension_wtp/data/content/public_sources_v1.json) for individual passage provenance and review limitations.
+
+References checked 30 November 2026.
 
 ## Licence
 

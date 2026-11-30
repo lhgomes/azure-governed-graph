@@ -7,7 +7,7 @@ the framework, what you supply, the people involved and the learning loop in one
 [Vector SVG](agent-workflow.svg) (1600 × 1100, white background). The [approved overview PNG](overview.png) is the canonical first-time-reader image (1671 × 941 pixels), while this page's [detailed workflow SVG](agent-workflow.svg) remains scalable and editable. To export only the detailed workflow as PNG, use `inkscape agent-workflow.svg --export-type=png --export-width=3840 --export-filename=agent-workflow.png`.
 
 The diagram presents the implemented member-guidance workflow and **two complementary improvement loops**: bounded aggregate ranking and separately owner-reviewed gap proposals. It is not an unrestricted agent-to-agent conversation.
-All examples and data are **ILLUSTRATIVE - synthetic data**.
+All examples use synthetic data.
 Boxes outlined in dashed gold (the approved-content and official-values columns) are what **your domain supplies**:
 the domain pack's content and your read-only system of record. The rose box is the [administration console](../administration.md),
 where authorized operators observe evidence and can freeze or suspend; separately authorized owners can record governed owner and catalogue decisions.

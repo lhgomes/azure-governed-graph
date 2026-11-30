@@ -1,6 +1,6 @@
 # Synthetic member authentication and values facade
 
-**ILLUSTRATIVE - synthetic data.** The sample does not use a real member identity
+The synthetic sample does not use a real member identity
 provider or member data. Production must supply its own verified identity
 integration behind the same authorization contract.
 

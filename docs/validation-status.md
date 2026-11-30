@@ -13,6 +13,8 @@ This is a synthetic Azure Public reference. The latest source, governed ranking,
 | Human-guided improvement | Nightly job, proposal/owner decision, publisher logic | Complete deployed failure/approval/refusal/publish scenarios |
 | Measured effectiveness | Legacy descriptive aggregates and explicit Azure read-only source/journal/publication verification for approved passages | Authorized Azure evidence-reader execution, comparable closed observation windows, and operator interpretation of noncausal findings |
 
+The [reported development observations](../README.md#results-from-the-synthetic-reference-deployment) summarize historical reference-build results reported in the 30 November 2026 capstone review. They were not independently reproduced for the current revision, do not establish that the full regression suite passed and do not satisfy the version-bound Azure acceptance contract.
+
 Unrun is **not passed**. Evaluation evidence for a real deployment stays in a private, governed store; do not add transcripts, real identities, keys, endpoints, private approval documents or detailed internal evaluation exports to GitHub.
 
 Use [evaluation](evaluation.md), [Azure-only execution](azure-only-execution.md) and [release checklist](public-release-checklist.md) before making any reliability, fairness, latency or quality assertion.

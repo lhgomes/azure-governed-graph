@@ -5,7 +5,7 @@ guidance. Deterministic systems own authoritative facts; generative agents
 explain them within approved content, strategy and safety boundaries.
 The domain-neutral model is described in [framework concepts](framework.md).
 
-**ILLUSTRATIVE - synthetic data.** The bundled pension-transition sample is a
+The bundled pension-transition sample uses synthetic data and is a
 worked domain, not a production pension service. This document describes
 architecture and enforcement, not the live state or acceptance of a deployment.
 Deployment-specific identifiers, approvals, measurements and operational

@@ -2,7 +2,7 @@
 
 GovernedGraph is an Azure-hosted reference for member journeys that explain trusted
 facts while enforcing ten governance boundaries (B1–B10). The pension example contains
-**ILLUSTRATIVE — synthetic data**; it is not a production pension service.
+only synthetic data; it is not a production pension service.
 
 ## Prerequisites
 
