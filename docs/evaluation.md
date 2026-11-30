@@ -26,7 +26,7 @@ Use [the improvement-effectiveness reporting contract](improvement-effectiveness
 
 ## Development observations versus acceptance
 
-The [reported development results](../README.md#results-from-the-synthetic-reference-deployment) give context about earlier synthetic evaluation and test coverage. They are not a substitute for the protected, version-bound evidence package defined above; unknown sample sizes, timing boundaries, evaluation definitions and pass counts must not be inferred.
+The [reported development results](../README.md#results-from-the-synthetic-reference-deployment) are attributed to the capstone companion paper v1.1 (30 Nov 2026). They describe a 20-warm-turn server-side voice measurement, a 22-case synthetic intent evaluation, request/input-token optimization, a historical 818-test pass milestone and subsequent suite growth beyond 2,000 tests. They are not a substitute for the protected, version-bound evidence package defined above. Exact source/deployment pins, raw receipts, full evaluation definitions and a current-release pass must not be inferred.
 
 ## Required status
 

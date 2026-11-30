@@ -111,15 +111,21 @@ Also: guidance, not advice (option-level questions escalate), and an AI disclosu
 
 ## Results from the synthetic reference deployment
 
-**Development results — reported in the capstone review, 30 November 2026.** The following observations relate to the synthetic reference build, not current-release acceptance evidence or production guarantees.
+**Historical development results, October–November 2026.** Measurements below are reported in the GovernedGraph capstone companion paper for the synthetic reference build. They are not acceptance evidence for the current commit or production guarantees.
 
-| Measure | Reported development result | Interpretation and limitations |
-|---|---:|---|
-| First spoken answer latency | **5.6 s (p95)** | Reported voice-response latency. The exact timing boundary, run date and sample count are not specified in the review summary; this is not an acknowledgement-latency or production SLO claim. |
-| Microsoft Decision 1.1 | **21 of 22** | Reported development evaluation result. Case definitions, rubric and deployed version are not specified in the review summary; this is not a general model-accuracy claim. |
-| Regression suite | **More than 2,000 tests** | Reported suite size, not a claim that every test was executed or passed in Azure for this commit. |
+| Measure | Reported development result | Scope and date |
+|---|---|---|
+| Voice acknowledgement | Within the 1 s limit | Development voice proof, by 27 Oct 2026 |
+| First substantive audio with official figures | **5.6 s (p95)** against a 6 s target | 20 warm turns, measured at the server rather than acoustically; by 27 Oct 2026 |
+| Microsoft Decision 1.1 intent classification | **19/22 → 21/22** | Synthetic set of 22 cases; splitting intent into parallel single-question requests, 20–25 Nov 2026 |
+| Decision 1.1 intent input tokens | About one fifth of the earlier input volume (~80% reduction) | Same intent-request optimization, 20–25 Nov 2026 |
+| Decision requests behind an answer | 6 → 3, fewer without repair | Session-language and conditional concept-check optimization, 20–25 Nov 2026 |
+| Automated test execution | **818 passed**, CI green | Historical build milestone, 27 Oct 2026 |
+| Automated test suite size | **More than 2,000**, from 49 initial guardrail tests | Suite growth by 23 Nov 2026; not a claim that all tests passed in one run |
 
-Source: the capstone review summary (30 November 2026); these figures have not been independently reproduced for this revision. Underlying run records, dataset versions, exact timing definitions, source/deployment pins and test execution receipts remain private and must be verified in the authorized evidence store before relying on them for release acceptance. See the [evaluation evidence contract](docs/evaluation.md) and [validation status](docs/validation-status.md). No causal uplift, fairness certification or production readiness is claimed.
+The voice latency result describes a small, warm, server-side sample, not cold-start performance, acoustic playback latency or a production SLO. The intent result describes this particular synthetic set, not general model accuracy. Reduced input tokens and request counts are not measurements of whole-system cost. The test-suite size is distinct from an executed test pass count.
+
+**Source:** *From a question that matters to a governed journey: How GovernedGraph evolved*, AMA Case Study 33 capstone companion paper, v1.1 (30 Nov 2026), sections 2, 4.2 and 7.3 (pp. 4, 7 and 10). The paper reports historical development measurements; the underlying private execution records and exact source/deployment pins have not been independently reproduced or published with this revision. See the [evaluation evidence contract](docs/evaluation.md) and [validation status](docs/validation-status.md) for release acceptance requirements. No causal uplift, fairness certification or production readiness is claimed.
 
 ## Known limitations and validation status
 
