@@ -109,7 +109,7 @@ These are the framework's contract. Each has a code enforcement point and a regr
 
 Also: guidance, not advice (option-level questions escalate), and an AI disclosure at the start of every session.
 
-## Validation status
+## Known limitations and validation status
 
 **Not production-validated.** GovernedGraph is an Azure Public reference implementation with a synthetic example, not a certified or supported production service. The repository contains regression and evaluation source and a deployment-independent documentation link check; none of these is evidence that Azure integration, safety or quality acceptance has passed. No current Azure end-to-end acceptance evidence has been published for this commit. The full gap-review, owner decision and publication path must be independently validated in the authorized Azure environment. Model quality, effectiveness, fairness, latency and operational cost must be measured for a specific deployed workload. See the [verification status](docs/validation-status.md) and [evaluation evidence contract](docs/evaluation.md).
 
