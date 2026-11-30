@@ -1,6 +1,6 @@
 # Governed observability and operational cost
 
-ILLUSTRATIVE - synthetic data. Telemetry is evidence, never a learning input.
+The sample uses synthetic data. Telemetry is evidence, never a learning input.
 
 ## Trace and privacy contract
 

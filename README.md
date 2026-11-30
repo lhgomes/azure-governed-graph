@@ -55,7 +55,7 @@ After a change is published, new outcomes can be observed through the existing e
 The framework never imports or defaults to a sample ([tested](tests/test_layering.py)).
 Domain inputs are explicit. The sample is selected through its deployment composition; it does not enable an offline application runtime.
 
-> **ILLUSTRATIVE - synthetic data.** All sample data is synthetic; no real organisation, member or personal data is used.
+> All sample data is synthetic; no real organisation, member or personal data is used.
 > The sample gives guidance, not financial or legal advice.
 
 ## Deploy and verify in Azure Public
@@ -109,6 +109,24 @@ These are the framework's contract. Each has a code enforcement point and a regr
 
 Also: guidance, not advice (option-level questions escalate), and an AI disclosure at the start of every session.
 
+## Results from the synthetic reference deployment
+
+**Historical development results, October–November 2026.** Measurements below are reported in the GovernedGraph capstone companion paper for the synthetic reference build. They are not acceptance evidence for the current commit or production guarantees.
+
+| Measure | Reported development result | Scope and date |
+|---|---|---|
+| Voice acknowledgement | Within the 1 s limit | Development voice proof, by 27 Oct 2026 |
+| First substantive audio with official figures | **5.6 s (p95)** against a 6 s target | 20 warm turns, measured at the server rather than acoustically; by 27 Oct 2026 |
+| Microsoft Decision 1.1 intent classification | **19/22 → 21/22** | Synthetic set of 22 cases; splitting intent into parallel single-question requests, 20–25 Nov 2026 |
+| Decision 1.1 intent input tokens | About one fifth of the earlier input volume (~80% reduction) | Same intent-request optimization, 20–25 Nov 2026 |
+| Decision requests behind an answer | 6 → 3, fewer without repair | Session-language and conditional concept-check optimization, 20–25 Nov 2026 |
+| Automated test execution | **818 passed**, CI green | Historical build milestone, 27 Oct 2026 |
+| Automated test suite size | **More than 2,000**, from 49 initial guardrail tests | Suite growth by 23 Nov 2026; not a claim that all tests passed in one run |
+
+The voice latency result describes a small, warm, server-side sample, not cold-start performance, acoustic playback latency or a production SLO. The intent result describes this particular synthetic set, not general model accuracy. Reduced input tokens and request counts are not measurements of whole-system cost. The test-suite size is distinct from an executed test pass count.
+
+**Source:** *From a question that matters to a governed journey: How GovernedGraph evolved*, AMA Case Study 33 capstone companion paper, v1.1 (30 Nov 2026), sections 2, 4.2 and 7.3 (pp. 4, 7 and 10). The paper reports historical development measurements; the underlying private execution records and exact source/deployment pins have not been independently reproduced or published with this revision. See the [evaluation evidence contract](docs/evaluation.md) and [validation status](docs/validation-status.md) for release acceptance requirements. No causal uplift, fairness certification or production readiness is claimed.
+
 ## Known limitations and validation status
 
 **Not production-validated.** GovernedGraph is an Azure Public reference implementation with a synthetic example, not a certified or supported production service. The repository contains regression and evaluation source and a deployment-independent documentation link check; none of these is evidence that Azure integration, safety or quality acceptance has passed. No current Azure end-to-end acceptance evidence has been published for this commit. The full gap-review, owner decision and publication path must be independently validated in the authorized Azure environment. Model quality, effectiveness, fairness, latency and operational cost must be measured for a specific deployed workload. See the [verification status](docs/validation-status.md) and [evaluation evidence contract](docs/evaluation.md).
@@ -147,8 +165,20 @@ integration or production acceptance. See the [limits to state with any result](
 
 | The sample | |
 |---|---|
+| [Pension transition sample](examples/pension_wtp/README.md) | Domain overview, components, deployment and demonstration entry points |
 | [Demo runbook](examples/pension_wtp/docs/demo-runbook.md) | Authorized Azure synthetic presenter with live AI persona role play and presenter take-over, channel probes and recovery |
 | [Member authentication](examples/pension_wtp/docs/api/member-authentication.md), [handover integration](examples/pension_wtp/docs/api/contact-centre.md) | Sample integration contracts |
+
+## External references
+
+These primary sources provide technical and domain context; they are not independent validation of GovernedGraph or evidence of regulatory compliance.
+
+- [Microsoft Learn — Microsoft Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/overview): managed agent platform and execution model.
+- [Microsoft Learn — Azure AI Search features and capabilities](https://learn.microsoft.com/en-us/azure/search/search-features-list): retrieval and search capabilities used for approved content.
+- [NIST — AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework): AI risk governance context, including the generative AI profile.
+- [Rijksoverheid — Transition to the new Dutch pension system](https://www.rijksoverheid.nl/themas/werk/pensioen/overgang-naar-nieuwe-pensioenstelsel): pension-domain context. See the [public-source register](examples/pension_wtp/data/content/public_sources_v1.json) for individual passage provenance and review limitations.
+
+References checked 30 November 2026.
 
 ## Licence
 

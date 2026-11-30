@@ -53,7 +53,7 @@ The sections above are the specification. Everything below describes the design-
 
 ### Stub behavior and production seams
 
-All offline data is **ILLUSTRATIVE - synthetic data**. The only default run plan
+All offline data is synthetic. The only default run plan
 is synthetic `RP1` / `RS-1`, capacity ten; an approved plan registry is injected
 by the host. The caller cannot change its capacity or rules. Scheduling creates
 a queue receipt, never a direct administrator call. Until the engine processes

@@ -1,6 +1,6 @@
 # Demo and operations runbook (pension sample)
 
-**ILLUSTRATIVE - synthetic data.** Use the Azure-hosted presenter, in-network
+Use the synthetic Azure-hosted presenter, in-network
 synthetic probes, deployed console and isolated learning jobs. No local
 application, file-backed reset or offline agent runtime is supported.
 

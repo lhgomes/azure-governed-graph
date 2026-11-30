@@ -1,8 +1,7 @@
 # Delivering GovernedGraph
 
 The reference composition is **gg-dev**, swedencentral, with dedicated keyless
-Content Safety in francecentral. All domain data is **ILLUSTRATIVE - synthetic
-data**. Deployment readiness is not evaluation, conversational acceptance,
+Content Safety in francecentral. All domain data is synthetic. Deployment readiness is not evaluation, conversational acceptance,
 production approval or human recovery.
 
 ## Public adopter prerequisites and cost considerations

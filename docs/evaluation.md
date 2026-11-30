@@ -24,6 +24,10 @@ The publication decision is independent of the test outcome: a passing synthetic
 
 Use [the improvement-effectiveness reporting contract](improvement-effectiveness.md) to compare two complete, non-overlapping observation windows with the same closed situation, an exact owner decision reference, the publication timestamp and a complete input coverage watermark. Report **observed change**, not causal uplift, unless a properly designed control cohort supports that conclusion. Preserve unresolved, skipped, and unobserved outcomes as **unknown**, never as success.
 
+## Development observations versus acceptance
+
+The [reported development results](../README.md#results-from-the-synthetic-reference-deployment) are attributed to the capstone companion paper v1.1 (30 Nov 2026). They describe a 20-warm-turn server-side voice measurement, a 22-case synthetic intent evaluation, request/input-token optimization, a historical 818-test pass milestone and subsequent suite growth beyond 2,000 tests. They are not a substitute for the protected, version-bound evidence package defined above. Exact source/deployment pins, raw receipts, full evaluation definitions and a current-release pass must not be inferred.
+
 ## Required status
 
 Until an authorized Azure run is attached to an approved release record, the honest project-level status is **not production-validated**. See [validation status](validation-status.md) and the [release checklist](public-release-checklist.md).

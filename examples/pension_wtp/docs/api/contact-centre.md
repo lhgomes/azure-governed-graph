@@ -1,6 +1,6 @@
 # Synthetic contact-centre handover and durable operations
 
-**ILLUSTRATIVE - synthetic data. No live callbacks.**
+**Synthetic sample; no live callbacks.**
 Production uses Dynamics 365 Contact Center or the fund's existing platform
 behind `ContactCentreClient` / `ContactCentre`.
 
