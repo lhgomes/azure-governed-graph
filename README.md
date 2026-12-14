@@ -26,6 +26,12 @@ your deterministic systems **make authoritative decisions**, and two governed fe
 [getting started](docs/getting-started.md); for every semantic role and gate, see the
 [detailed agent workflow](docs/diagrams/agent-workflow.md).*
 
+## Azure architecture
+
+[![GovernedGraph Azure architecture: Azure services, governed runtime, request paths, isolated learning, gap review and shared platform foundation](docs/diagrams/azure-architecture.svg)](docs/diagrams/azure-architecture.svg)
+
+*Select the diagram for the full-size vector view. Solid green arrows show implemented requests or dependencies; dashed grey arrows identify potential integrations that are not implemented. Conditional workloads are described in the [resource inventory](docs/greenfield-resource-inventory.md). See the [architecture documentation](docs/architecture.md) for deployment boundaries and implementation details.*
+
 ## Two complementary improvement loops
 
 GovernedGraph separates **optimizing the selection of approved approaches** from **identifying where approved approaches or knowledge may need to change**. Both loops feed the same governed runtime; neither grants a model authority over official values, customer entitlements, or publication.
