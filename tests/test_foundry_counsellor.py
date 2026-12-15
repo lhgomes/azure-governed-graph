@@ -1544,12 +1544,19 @@ def test_b9_document_screening_failure_escalates_before_foundry(counsellor, monk
 
 
 @pytest.mark.parametrize("body,allowed", [
-    ({"userPromptAnalysis": {"attackDetected": False}, "documentsAnalysis": [{"attackDetected": False}]}, True),
-    ({"userPromptAnalysis": {"attackDetected": True}, "documentsAnalysis": [{"attackDetected": False}]}, False),
-    ({"userPromptAnalysis": {"attackDetected": False}, "documentsAnalysis": [{"attackDetected": True}]}, False),
+    # The first document analysis is the current message itself, the second the approved passage.
+    ({"userPromptAnalysis": {"attackDetected": False},
+      "documentsAnalysis": [{"attackDetected": False}, {"attackDetected": False}]}, True),
+    ({"userPromptAnalysis": {"attackDetected": True},
+      "documentsAnalysis": [{"attackDetected": False}, {"attackDetected": False}]}, False),
+    ({"userPromptAnalysis": {"attackDetected": False},
+      "documentsAnalysis": [{"attackDetected": True}, {"attackDetected": False}]}, False),
+    ({"userPromptAnalysis": {"attackDetected": False},
+      "documentsAnalysis": [{"attackDetected": False}, {"attackDetected": True}]}, False),
     ({}, False),
-    ({"userPromptAnalysis": {"attackDetected": False}, "documentsAnalysis": []}, False),
-    ({"userPromptAnalysis": {"attackDetected": "false"}, "documentsAnalysis": [{"attackDetected": False}]}, False),
+    ({"userPromptAnalysis": {"attackDetected": False}, "documentsAnalysis": [{"attackDetected": False}]}, False),
+    ({"userPromptAnalysis": {"attackDetected": "false"},
+      "documentsAnalysis": [{"attackDetected": False}, {"attackDetected": False}]}, False),
 ])
 def test_prompt_shields_requires_complete_boolean_analysis(azure_errors, body, allowed):
     calls = []
@@ -1614,7 +1621,7 @@ def test_azure_demo_injection_reaches_remote_screening_not_just_local_patterns(a
     def post(url, **kwargs):
         calls.append(kwargs)
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
-            "userPromptAnalysis": {"attackDetected": True}, "documentsAnalysis": [],
+            "userPromptAnalysis": {"attackDetected": True}, "documentsAnalysis": [{"attackDetected": False}],
         })
 
     shield = azure_safety.AzurePromptShields(
@@ -1626,9 +1633,47 @@ def test_azure_demo_injection_reaches_remote_screening_not_just_local_patterns(a
     assert len(calls) == 1 and not result.allowed and result.reason == "prompt_shields_user_attack"
 
 
+def test_prompt_shields_logs_flagged_positions_and_failure_status_without_content(azure_errors, caplog):
+    def shield(post):
+        item = azure_safety.AzurePromptShields(
+            "https://synthetic.cognitiveservices.azure.com",
+            credential=SimpleNamespace(get_token=lambda scope: SimpleNamespace(token="synthetic-test-token")),
+            client=SimpleNamespace(post=post))
+        item.journey_id = "J-synthetic-log"
+        return item
+
+    flagged = shield(lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
+        "documentsAnalysis": [{"attackDetected": False}, {"attackDetected": True}]}))
+    with caplog.at_level("WARNING", logger="governedgraph.safety"):
+        result = flagged.screen("", "MBR-7Q2K", ["private one", "private two"])
+    assert (result.reason, result.flagged_documents) == ("prompt_shields_document_attack", (1,))
+    record = caplog.records[-1]
+    assert (record.getMessage(), record.journey_id, record.screen_target, record.flagged_documents) == (
+        "prompt_shields_attack_detected", "J-synthetic-log", "documents", [1])
+
+    def throttled(*args, **kwargs):
+        import httpx
+
+        raise httpx.HTTPStatusError("private text", request=Mock(), response=SimpleNamespace(status_code=429))
+
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="governedgraph.safety"):
+        result = shield(throttled).screen("private utterance", "MBR-7Q2K")
+    record = caplog.records[-1]
+    assert result.reason == "screening_unavailable_fail_closed"
+    assert (record.getMessage(), record.status_code, record.screen_target, record.error_type) == (
+        "prompt_shields_unavailable", 429, "user_prompt", "HTTPStatusError")
+    assert "private" not in f"{record.__dict__}"
+
+
 @pytest.mark.parametrize("utterance,documents,body,allowed", [
     ("", ["ILLUSTRATIVE - synthetic data"], {"documentsAnalysis": [{"attackDetected": False}]}, True),
-    ("Explain the transition", [], {"userPromptAnalysis": {"attackDetected": False}}, True),
+    ("Explain the transition", [], {"userPromptAnalysis": {"attackDetected": False},
+                                    "documentsAnalysis": [{"attackDetected": False}]}, True),
+    # The provider can miss an injection as a user prompt yet flag the same text as a document.
+    ("Explain the transition", [], {"userPromptAnalysis": {"attackDetected": False},
+                                    "documentsAnalysis": [{"attackDetected": True}]}, False),
+    ("Explain the transition", [], {"userPromptAnalysis": {"attackDetected": False}}, False),
     ("Explain the transition", ["synthetic"], {"documentsAnalysis": [{"attackDetected": False}]}, False),
     ("", ["synthetic"], {}, False),
     ("", ["synthetic"], {"documentsAnalysis": []}, False),

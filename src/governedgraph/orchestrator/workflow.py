@@ -1,6 +1,7 @@
 """Agent-first member routing; code owns authorization, transitions and output gates."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
@@ -9,11 +10,14 @@ from governedgraph.agents.conversation_context import screening_batches
 from governedgraph.common.contracts import IntentDecision, UnderstandingDecision
 from governedgraph.common.domain import message
 from governedgraph.common.workflow import run_sync
+from governedgraph.guardrails.prompt_safety import PROMPT_SHIELDS_DOCUMENT_ATTACK, ContentSafetyError, ScreenResult
 from governedgraph.observability import operation
 from governedgraph.orchestrator.state_machine import Event, State
 
 if TYPE_CHECKING:
     from governedgraph.agents.counsellor import Counsellor, TurnResult
+
+log = logging.getLogger("governedgraph.workflow")
 
 
 @dataclass
@@ -26,20 +30,55 @@ class MemberTurn:
     quota_exhausted: bool = False
 
 
+def _screen_history(c) -> ScreenResult:
+    """Retained dialogue is optional context: a flagged exchange is left out of it, never used, and not escalated.
+
+    Only a provider verdict of attack excludes it; an unavailable or unrecognised result stays fail-closed."""
+    from governedgraph.agents.counsellor import dependency
+
+    history = c.tools.conversation_history
+    base = {"journey_id": c.journey.journey_id, "history_messages": len(history)}
+    try:
+        batches = list(screening_batches(history))
+    except ContentSafetyError:
+        log.warning("history_excluded_from_context", extra={**base, "reason": "history_exceeds_screening_limits"})
+        c.tools.conversation_history = ()
+        return ScreenResult(True)
+    offset, flagged = 0, []
+    for documents in batches:
+        result = dependency("content_safety", c.screen.screen, "", c.tools.auth_ref, documents)
+        if not result.allowed:
+            if result.reason != PROMPT_SHIELDS_DOCUMENT_ATTACK:
+                return result
+            positions = getattr(result, "flagged_documents", ()) or range(len(documents))
+            flagged += [offset + position for position in positions]
+        offset += len(documents)
+    if flagged:
+        # History alternates user and assistant, so a flagged message takes its whole exchange out of context.
+        excluded = {position // 2 for position in flagged}
+        c.tools.conversation_history = tuple(
+            item for position, item in enumerate(history) if position // 2 not in excluded)
+        log.warning("history_excluded_from_context", extra={
+            **base, "reason": PROMPT_SHIELDS_DOCUMENT_ATTACK, "flagged_positions": flagged,
+            "flagged_roles": [history[position].role for position in flagged],
+            "excluded_exchanges": len(excluded), "kept_messages": len(c.tools.conversation_history)})
+    return ScreenResult(True)
+
+
 def _screen_input(c, turn: MemberTurn) -> None:
     from governedgraph.agents.counsellor import dependency
 
+    source = "current_message"
     with c.tools.trace.measure("screening"):
         screen = dependency("content_safety", c.screen.screen, turn.utterance, c.tools.auth_ref)
         if screen.allowed and c.tools.conversation_history:
-            for documents in screening_batches(c.tools.conversation_history):
-                screen = dependency("content_safety", c.screen.screen, "", c.tools.auth_ref, documents)
-                if not screen.allowed:
-                    break
+            source, screen = "history", _screen_history(c)
     if screen.allowed:
         c.tools.conversation_screened = True
         turn.route = "intent"
     else:
+        log.warning("input_screen_blocked", extra={
+            "journey_id": c.journey.journey_id, "reason": screen.reason, "screen_source": source})
         turn.result = c._escalate(f"input blocked: {screen.reason}", "safety")
 
 
@@ -148,7 +187,6 @@ class JourneyStep(Executor):
     @handler
     async def process(self, turn: MemberTurn, ctx: WorkflowContext[MemberTurn, object]) -> None:
         from governedgraph.agents.counsellor import ConversationQuotaExceeded, DependencyFailure
-        from governedgraph.guardrails.prompt_safety import ContentSafetyError
 
         c, j = self.counsellor, self.counsellor.journey
         # Downstream executors must not mutate messages still used by sibling edge conditions.
@@ -167,17 +205,18 @@ class JourneyStep(Executor):
                     raise RuntimeError("unapproved member workflow step")
                 STEPS[self.id](c, turn)
             except DependencyFailure as error:
-                import logging
                 from opentelemetry.trace import Status, StatusCode
 
-                logging.getLogger("governedgraph.workflow").error(
+                log.error(
                     "workflow_dependency_failed", extra={"journey_id": j.journey_id, "failure_domain": str(error)})
                 if span is not None:
                     span.set_status(Status(StatusCode.ERROR))
                     span.set_attribute("error.type", type(error).__name__)
                 turn.route = "technical_failure"
                 turn.quota_exhausted = isinstance(error, ConversationQuotaExceeded)
-            except ContentSafetyError:
+            except ContentSafetyError as error:
+                log.warning("input_screen_blocked", extra={
+                    "journey_id": j.journey_id, "reason": str(error), "screen_source": self.id})
                 turn.result = c._escalate("content screening unavailable or blocked", "safety")
         await ctx.send_message(turn)
 

@@ -376,6 +376,11 @@ journey for a check with `python -m scripts.run_dev_proof channel` (the existing
   and `Strategy.Suspend` roles have not been assigned yet: run the `provision_auth ... --admin` step above.
 - The journal is write-once. A `requested` entry with no matching `applied` or `failed` entry needs
   investigation before the action is retried.
+- A member escalated to an advisor without an answer: query `ContainerAppConsoleLogs` for the `orchestrator`
+  container and the journey ID. `input_screen_blocked` gives the reason and whether the current message or
+  the history was screened; `prompt_shields_attack_detected` and `prompt_shields_unavailable` (with
+  `status_code`) come from the provider call; `history_excluded_from_context` means the turn was answered
+  without the flagged exchange (the positions and roles are in the event). None of them contain conversation content.
 - Scaling out needs a shared session capability first; keep one replica.
 - Test doubles are not live Azure evidence. Verify the deployed
   console after each deployment: open the URL, refresh, and confirm every view loads.

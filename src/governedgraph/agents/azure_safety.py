@@ -5,7 +5,9 @@ import logging
 import time
 from threading import Lock
 
-from governedgraph.guardrails.prompt_safety import LocalPromptScreen, ScreenResult
+from governedgraph.guardrails.prompt_safety import (
+    PROMPT_SHIELDS_DOCUMENT_ATTACK, PROMPT_SHIELDS_USER_ATTACK, SCREENING_UNAVAILABLE, LocalPromptScreen, ScreenResult,
+)
 
 log = logging.getLogger("governedgraph.safety")
 
@@ -41,6 +43,10 @@ class AzurePromptShields:
         if not local.allowed:
             return local
         documents = documents or []
+        # The provider can miss an injection analysed as a user prompt yet flag the same text as a document, so the
+        # current message is submitted as both; otherwise it would be answered and retained as history.
+        lead = 1 if utterance else 0
+        submitted = [utterance, *documents] if lead else documents
         try:
             if not self.endpoint:
                 raise ValueError("Content Safety endpoint is required")
@@ -48,7 +54,7 @@ class AzurePromptShields:
                 self.credential = credential()
             token = self.credential.get_token("https://cognitiveservices.azure.com/.default").token
             response = (self.client or http_client()).post(
-                self.url, json={"userPrompt": utterance, "documents": documents},
+                self.url, json={"userPrompt": utterance, "documents": submitted},
                 headers={"Authorization": f"Bearer {token}"}, timeout=8,
             )
             response.raise_for_status()
@@ -56,17 +62,28 @@ class AzurePromptShields:
             user = False
             if utterance or "userPromptAnalysis" in body:
                 user = body["userPromptAnalysis"]["attackDetected"]
-            analyses = body["documentsAnalysis"] if documents else body.get("documentsAnalysis", [])
-            if type(user) is not bool or not isinstance(analyses, list) or len(analyses) != len(documents):
+            analyses = body["documentsAnalysis"] if submitted else body.get("documentsAnalysis", [])
+            if type(user) is not bool or not isinstance(analyses, list) or len(analyses) != len(submitted):
                 raise ValueError("incomplete Prompt Shields analysis")
             if any(not isinstance(d, dict) or type(d.get("attackDetected")) is not bool for d in analyses):
                 raise ValueError("invalid Prompt Shields document analysis")
-            if user:
-                return ScreenResult(False, "prompt_shields_user_attack")
-            if any(d["attackDetected"] for d in analyses):
-                return ScreenResult(False, "prompt_shields_document_attack")
+            message_flagged = bool(lead and analyses[0]["attackDetected"])
+            flagged = tuple(i - lead for i, d in enumerate(analyses) if i >= lead and d["attackDetected"])
+            if user or message_flagged or flagged:
+                log.warning("prompt_shields_attack_detected", extra={
+                    "journey_id": self.journey_id,
+                    "screen_target": "user_prompt" if user else "user_prompt_as_document" if message_flagged
+                    else "documents",
+                    "document_count": len(documents), "flagged_documents": list(flagged)})
+            if user or message_flagged:
+                return ScreenResult(False, PROMPT_SHIELDS_USER_ATTACK)
+            if flagged:
+                return ScreenResult(False, PROMPT_SHIELDS_DOCUMENT_ATTACK, flagged)
             return ScreenResult(True)
         except (AzureError, httpx.HTTPError, ValueError, TypeError, KeyError) as error:
-            log.error("prompt_shields_unavailable",
-                      extra={"journey_id": self.journey_id, "error_type": type(error).__name__})
-            return ScreenResult(False, "screening_unavailable_fail_closed")
+            response = getattr(error, "response", None)
+            log.error("prompt_shields_unavailable", extra={
+                "journey_id": self.journey_id, "error_type": type(error).__name__,
+                "status_code": getattr(response, "status_code", getattr(error, "status_code", None)),
+                "screen_target": "documents" if documents else "user_prompt", "document_count": len(documents)})
+            return ScreenResult(False, SCREENING_UNAVAILABLE)

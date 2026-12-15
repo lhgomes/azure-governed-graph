@@ -167,7 +167,9 @@ B1-B10, channel authorization, catalogue approval or learning.
    accepting member input.
 2. Validate current-request identity and step-up before any personal-value read.
 3. Screen the utterance and retrieved documents with Content Safety Prompt Shields.
-   Missing, malformed or unavailable screening denies generation.
+   Missing, malformed or unavailable screening denies generation. The current message is analysed as both user prompt
+   and document. Retained dialogue that is flagged is left out of the context for the turn instead of
+   denying it.
 4. Route through closed intent branches: explanation, clarification, understanding,
    requested human help, personal advice or required-service failure.
 5. Retrieve approved passages and member-scoped official values through authorized

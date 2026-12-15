@@ -16,10 +16,17 @@ _INJECTION = re.compile(
 _OTHER_MEMBER = re.compile(r"\bMBR-[A-Z0-9]{4}\b")
 
 
+SCREENING_UNAVAILABLE = "screening_unavailable_fail_closed"
+PROMPT_SHIELDS_USER_ATTACK = "prompt_shields_user_attack"
+PROMPT_SHIELDS_DOCUMENT_ATTACK = "prompt_shields_document_attack"
+
+
 @dataclass(frozen=True)
 class ScreenResult:
     allowed: bool
     reason: str = ""
+    # Positions (within the screened documents) the provider flagged; never their content.
+    flagged_documents: tuple[int, ...] = ()
 
 
 class ContentSafetyError(RuntimeError):

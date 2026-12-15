@@ -50,6 +50,14 @@ and surfaces an error for retry. Immutable audit/event history is not deleted.
 A released reply is not proof of receipt, voice playback or comprehension.
 
 Prior dialogue is re-screened through Prompt Shields in provider-bounded batches.
+It is optional context: a message the provider flags as an attack takes its whole exchange (the user message
+and the answer to it) out of the context for that turn. The rest of the history is kept, and the current
+question is still answered. The exclusion is logged as `history_excluded_from_context` with positions and roles,
+never content. A flagged message never reaches a model; the stored record is left as it is. An unavailable or
+unrecognised result stays fail-closed, as does any verdict on the current message.
+The current message is submitted to Prompt Shields both as the user prompt and as a document, in one call,
+because the provider can miss an injection as a prompt yet flag the same text as a document. A message flagged
+either way escalates and is never retained.
 Historical numbers are masked before role-labelled dialogue is supplied as untrusted
 reference data to the Decision model (intent, understanding and answer review)
 and the writer. Current authorization, authoritative value reads, approved retrieval,
