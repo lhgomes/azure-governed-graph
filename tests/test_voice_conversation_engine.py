@@ -1,0 +1,210 @@
+"""ILLUSTRATIVE - synthetic data. The Foundry voice agent is only a frontend; the governed journey decides."""
+import asyncio
+import json
+
+import httpx
+
+from governedgraph.agents.counsellor import DISCLOSURE
+from governedgraph.voice.conversation_engine import (
+    MAX_DISCLOSURE_ATTEMPTS,
+    BoundMember,
+    GovernedConversationEngine,
+)
+
+ANSWER = "Your letter explains the transition. It shows your official figure."
+
+
+class Transport:
+    def __init__(self):
+        self.events = []
+        self.counter = 0
+
+    def new_response_id(self):
+        self.counter += 1
+        return f"r_{self.counter}"
+
+    def new_item_id(self):
+        self.counter += 1
+        return f"it_{self.counter}"
+
+    async def ready(self):
+        self.events.append(("ready",))
+
+    async def reject(self, code, *, retriable):
+        self.events.append(("reject", code, retriable))
+
+    async def created(self, response_id, *, in_reply_to, admission_timeout_ms=None, supersede_key=None):
+        self.events.append(("created", response_id, in_reply_to))
+
+    async def delta(self, response_id, item_id, text):
+        self.events.append(("delta", response_id, text))
+
+    async def text_done(self, response_id, item_id, text):
+        self.events.append(("text_done", response_id, text))
+
+    async def done(self, response_id):
+        self.events.append(("done", response_id))
+
+    async def none(self, in_reply_to, reason):
+        self.events.append(("none", in_reply_to, reason))
+
+    async def end_call(self, reason):
+        self.events.append(("end_call", reason))
+
+    def kinds(self, kind):
+        return [event for event in self.events if event[0] == kind]
+
+    def spoken(self, response_id):
+        return "".join(e[2] for e in self.events if e[0] == "delta" and e[1] == response_id)
+
+
+class Binding:
+    async def authenticate(self, caller):
+        return BoundMember(lambda: "member-token")
+
+
+class Orchestrator:
+    def __init__(self, fail_turns=0, fail_handover=False, reply=None):
+        self.requests = []
+        self.fail_turns, self.fail_handover, self.reply = fail_turns, fail_handover, reply
+
+    def __call__(self, request):
+        body = json.loads(request.content)
+        self.requests.append((request.url.path, request.headers.get("Idempotency-Key"), body))
+        if request.url.path == "/journeys":
+            return httpx.Response(200, json={"journey_id": "j1", "text": DISCLOSURE, "state": "S0"})
+        if body["utterance"] == "I want a human advisor":
+            if self.fail_handover:
+                return httpx.Response(503)
+            return httpx.Response(200, json={"text": "I will connect you with an advisor.", "state": "escalated",
+                                             "escalated": True, "audit_status": "committed", "journey_id": "j1"})
+        if self.fail_turns:
+            self.fail_turns -= 1
+            return httpx.Response(503)
+        return httpx.Response(200, json=self.reply or {"text": ANSWER, "state": "explaining",
+                                                       "audit_status": "committed", "journey_id": "j1"})
+
+
+async def session(orchestrator=None, binding=None, accept=True):
+    orchestrator = orchestrator or Orchestrator()
+    client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(orchestrator))
+    engine = GovernedConversationEngine(client, binding or Binding())
+    transport = Transport()
+    await engine.start(transport, "1.0", {"channel": "phone"})
+    if accept and transport.kinds("created"):
+        await engine.accepted(transport, transport.kinds("created")[0][1])
+    return engine, transport, orchestrator
+
+
+def test_b9_engine_fails_closed_without_a_verified_member():
+    async def run():
+        orchestrator = Orchestrator()
+        client = httpx.AsyncClient(base_url="https://orchestrator.internal/",
+                                   transport=httpx.MockTransport(orchestrator))
+        transport = Transport()
+        await GovernedConversationEngine(client).start(transport, "1.0", {"member_ref": "claimed-by-caller"})
+        assert transport.events == [("reject", "member_binding_unavailable", False)]
+        assert orchestrator.requests == []
+    asyncio.run(run())
+
+
+def test_art50_disclosure_is_the_orchestrator_text_and_input_waits_for_it():
+    async def run():
+        engine, transport, _ = await session(accept=False)
+        created = transport.kinds("created")[0]
+        assert created[2] is None
+        await engine.message(transport, "i1", "Explain my letter")
+        assert transport.kinds("none") == [("none", ("i1",), "disclosure_pending")]
+        await engine.accepted(transport, created[1])
+        assert transport.spoken(created[1]) == DISCLOSURE
+        assert transport.kinds("text_done")[0][2] == DISCLOSURE
+        await engine.message(transport, "i2", "Explain my letter")
+        await engine.idle(transport)
+        assert ANSWER in transport.spoken(transport.kinds("created")[1][1])
+    asyncio.run(run())
+
+
+def test_art50_interrupted_disclosure_repeats_and_then_fails_closed():
+    async def run():
+        engine, transport, _ = await session()
+        for _ in range(MAX_DISCLOSURE_ATTEMPTS - 1):
+            await engine.interrupted(transport, transport.kinds("created")[-1][1])
+            await engine.accepted(transport, transport.kinds("created")[-1][1])
+        assert len(transport.kinds("created")) == MAX_DISCLOSURE_ATTEMPTS
+        await engine.interrupted(transport, transport.kinds("created")[-1][1])
+        assert transport.kinds("end_call") == [("end_call", "disclosure_not_delivered")]
+        await engine.message(transport, "i1", "Explain my letter")
+        assert transport.kinds("none") == []
+    asyncio.run(run())
+
+
+def test_b2_engine_speaks_only_gated_orchestrator_text_once_per_input():
+    async def run():
+        engine, transport, orchestrator = await session()
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        turns = [r for r in orchestrator.requests if r[0] == "/journeys/j1/turns"]
+        assert len(turns) == 1 and turns[0][2] == {"utterance": "Explain my letter"}
+        assert turns[0][1].startswith("ve-")
+        answer = transport.kinds("created")[1]
+        assert answer[2] == ("i1",)
+        assert transport.spoken(answer[1]) == ANSWER and transport.kinds("text_done")[1][2] == ANSWER
+    asyncio.run(run())
+
+
+def test_b2_unbound_placeholder_from_the_orchestrator_is_never_spoken():
+    async def run():
+        reply = {"text": "Your figure is {{value:x}}.", "state": "explaining", "audit_status": "committed"}
+        engine, transport, orchestrator = await session(Orchestrator(reply=reply))
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        assert all("{{" not in e[2] for e in transport.events if e[0] in ("delta", "text_done"))
+        assert any(r[2].get("utterance") == "I want a human advisor" for r in orchestrator.requests)
+    asyncio.run(run())
+
+
+def test_b7_engine_never_accepts_structured_or_oversized_input():
+    async def run():
+        engine, transport, orchestrator = await session()
+        await engine.message(transport, "i1", None)
+        await engine.message(transport, "i2", "x" * 4001)
+        await engine.message(transport, "i3", "   ")
+        assert [e[2] for e in transport.kinds("none")] == ["unsupported_input", "invalid_input", "invalid_input"]
+        assert [r for r in orchestrator.requests if r[0] != "/journeys"] == []
+    asyncio.run(run())
+
+
+def test_b9_failed_turn_hands_over_to_a_human_and_never_goes_silent():
+    async def run():
+        engine, transport, _ = await session(Orchestrator(fail_turns=1))
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        assert transport.spoken(transport.kinds("created")[1][1]) == "I will connect you with an advisor."
+        assert transport.kinds("end_call") == []
+
+        engine, transport, _ = await session(Orchestrator(fail_turns=1, fail_handover=True))
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        assert transport.kinds("end_call") == [("end_call", "service_unavailable")]
+    asyncio.run(run())
+
+
+def test_b4_b5_engine_never_confirms_playback_or_reuses_what_was_heard():
+    async def run():
+        engine, transport, orchestrator = await session()
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        await engine.interrupted(transport, transport.kinds("created")[1][1])
+        await engine.end(transport)
+        assert all("playback_response_id" not in r[2] and "outcome" not in r[2] for r in orchestrator.requests)
+    asyncio.run(run())
+
+
+def test_engine_rejects_an_unknown_protocol_version():
+    async def run():
+        client = httpx.AsyncClient(base_url="https://orchestrator.internal/")
+        transport = Transport()
+        await GovernedConversationEngine(client, Binding()).start(transport, "2.0", None)
+        assert transport.events == [("reject", "protocol_mismatch", False)]
+    asyncio.run(run())

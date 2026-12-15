@@ -1,0 +1,68 @@
+# Foundry voice agent as the frontend of the governed journey (voice_conversation_engine 1.0.0).
+# Not part of the Bicep delivery. Deploy only through the explicitly authorized Azure process, from this directory,
+# with azd >= 1.37.0 and azure.ai.agents >= 1.1.0. See docs/voice-agent-frontend.md for prerequisites and open gaps.
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: governedgraph-voice-agent
+requiredVersions:
+  azd: '>=1.37.0'
+  extensions:
+    azure.ai.agents: '>=1.1.0'
+services:
+  ai-project:
+    host: azure.ai.project
+  gg-voice-engine:
+    host: azure.ai.agent
+    kind: hosted
+    name: gg-voice-engine
+    displayName: GovernedGraph governed conversation engine
+    description: Model-free engine that returns only text the governed orchestrator has fully checked.
+    # Built and pushed by the delivery process from Dockerfile.voice-engine; never rebuilt here.
+    image: ${GG_VOICE_ENGINE_IMAGE}
+    docker:
+      imagePassthrough: true
+    env:
+      GOVERNEDGRAPH_ORCHESTRATOR_URL: ${GG_ORCHESTRATOR_URL}
+      GOVERNEDGRAPH_DATA_DIR: /app/examples/pension_wtp/data
+    protocols:
+      - protocol: voice_conversation_engine
+        version: 1.0.0
+    container:
+      resources:
+        cpu: '1'
+        memory: 2Gi
+  gg-voice:
+    host: azure.ai.agent
+    kind: voice
+    name: gg-voice
+    uses:
+      - ai-project
+      - gg-voice-engine
+    conversationEngine:
+      type: hosted_agent
+      name: gg-voice-engine
+    # The engine speaks the orchestrator's approved AI disclosure itself (Art. 50), so no agent greeting is set.
+    # Foundry must not persist member conversations (B4); the audited explainability store is the only record.
+    store: false
+    audio:
+      input:
+        format:
+          type: audio/pcm
+          rate: 24000
+        turnDetection:
+          type: server_vad
+          threshold: 0.5
+          prefixPaddingMs: 300
+          silenceDurationMs: 500
+        transcription:
+          model: azure-speech
+      output:
+        format:
+          type: audio/pcm
+          rate: 24000
+        voice:
+          type: azure-standard
+          name: en-GB-SoniaNeural
+    outputModalities:
+      - audio
+infra:
+  provider: microsoft.foundry

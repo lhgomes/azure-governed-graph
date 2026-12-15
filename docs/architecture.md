@@ -32,7 +32,8 @@ are [design-depth contracts](../examples/pension_wtp/docs/agents-design-depth.md
 not deployed administrator integrations.
 
 Deeper design pages: [conversation continuity](architecture-conversation-continuity.md),
-[catalogue versions and source upgrades](architecture-catalogue-operations.md) and
+[catalogue versions and source upgrades](architecture-catalogue-operations.md),
+[Foundry voice agent as frontend](voice-agent-frontend.md) and
 [gap review](architecture-gap-review.md).
 
 ## Components
