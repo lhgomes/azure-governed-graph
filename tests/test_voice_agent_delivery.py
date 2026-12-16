@@ -39,11 +39,13 @@ class Agents:
 def test_engine_image_is_built_only_in_the_dedicated_registry(monkeypatch):
     built = []
     monkeypatch.setattr(voice_agent, "build", lambda runner, registry, target, dockerfile, paths, args, *, subscription:
-                        built.append((registry, dockerfile, args)) or {"image": f"{registry}.azurecr.io/{dockerfile}@sha256:x"})
+                        built.append((registry, dockerfile, args, paths))
+                        or {"image": f"{registry}.azurecr.io/{dockerfile}@sha256:x"})
     inputs = SimpleNamespace(subscription="sub")
     image = voice_agent.engine_image(None, inputs, COMPOSITION, FOUNDATION)
     assert [item[0] for item in built] == ["crveSynthetic"] * 2
     assert built[1][1].endswith("examples/pension_wtp/Dockerfile.voice-engine")
+    assert all(path.is_relative_to(delivery.ROOT) and path.exists() for item in built for path in item[3])
     assert built[1][2] == {"FRAMEWORK_RUNTIME": "crveSynthetic.azurecr.io/Dockerfile.voice-engine@sha256:x"}
     assert image.startswith("crveSynthetic.azurecr.io/examples/pension_wtp/")
     with pytest.raises(delivery.DeliveryError, match="foundation deployed with it"):

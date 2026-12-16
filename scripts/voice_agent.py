@@ -39,7 +39,7 @@ def engine_image(runner, inputs, composition, foundation: dict) -> str:
                       subscription=inputs.subscription)
     data = composition.data_directory
     domain = [data / "catalogue", data / "content", data / "fairness/thresholds_v1.json", data.parent / "__init__.py",
-              data / "personas", layer.parent / "demo" / "build_simulations.py"]
+              data / "personas", ROOT / layer.parent / "demo" / "build_simulations.py"]
     return build(runner, registry, "voice-engine", str(layer), domain, {"FRAMEWORK_RUNTIME": framework["image"]},
                  subscription=inputs.subscription)["image"]
 
