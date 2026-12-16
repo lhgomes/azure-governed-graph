@@ -165,3 +165,142 @@ def test_the_demo_relays_the_microphone_to_the_agent_and_reports_the_audited_jou
     complete = socket.sent[-1]
     assert complete["journey_id"] == "J-1" and complete["audit_written"] is True and complete["numeric_fidelity"] is True
     assert complete["state"] == "resolved" and complete["strategy"] == "S1"
+
+
+class Actor:
+    def __init__(self):
+        self.said = []
+
+    async def synthesize(self, text):
+        self.said.append(text)
+        return PCM
+
+
+class ScriptedLive:
+    def __init__(self, *turns, max_turns=6):
+        self.card, self.turns = SimpleNamespace(max_turns=max_turns), list(turns)
+
+    async def next_turn(self, previous):
+        turn = self.turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        return turn
+
+
+async def _persona_run(connection, live, *, takeover=lambda: False):
+    from governedgraph.agents.live_persona import PersonaTurn  # noqa: F401
+    from governedgraph.voice.agent_persona import run_persona
+
+    delivered, played, actor = [], [], Actor()
+
+    async def deliver(reply):
+        delivered.append(reply.text)
+
+    async def play(pcm):
+        played.append(len(pcm))
+
+    async def thinking():
+        played.append("thinking")
+    session = AgentSession(connection)
+    await session.opening(timeout=2)
+    result = await run_persona(session, deliver, actor, live, play=play, thinking=thinking, takeover=takeover)
+    return result, delivered, played, actor
+
+
+def test_the_persona_speaks_to_the_voice_agent_and_the_member_closing_ends_the_session():
+    from governedgraph.agents.live_persona import PersonaTurn
+
+    connection = Connection(*spoken("Disclosure."), after_audio=spoken("The explanation.", progress={"state": "resolved"}))
+    live = ScriptedLive(PersonaTurn("Explain my letter"), PersonaTurn("Thank you", done=True))
+    (ended_by, closed, seconds), delivered, played, actor = asyncio.run(_persona_run(connection, live))
+    assert (ended_by, closed, len(seconds)) == ("persona", True, 1)
+    assert actor.said == ["Explain my letter", "Thank you"] and delivered == ["The explanation."]
+    assert played == [len(PCM), "thinking", len(PCM)] and b"".join(connection.appended).startswith(PCM)
+
+
+def test_an_advisor_handover_by_the_agent_ends_the_persona_conversation_as_an_escalation():
+    from governedgraph.agents.live_persona import PersonaTurn
+
+    connection = Connection(*spoken("Disclosure."), after_audio=spoken("A person will help.", progress={"escalated": True}))
+    live = ScriptedLive(PersonaTurn("I want a human"), PersonaTurn("never asked"))
+    (ended_by, closed, _), delivered, _, _ = asyncio.run(_persona_run(connection, live))
+    assert (ended_by, closed, delivered) == ("escalation", False, ["A person will help."])
+
+
+def test_a_failed_persona_agent_or_a_presenter_takeover_stops_without_a_member_turn():
+    from governedgraph.agents.live_persona import PersonaTurn
+
+    (ended_by, _, seconds), delivered, _, _ = asyncio.run(
+        _persona_run(Connection(*spoken("Disclosure.")), ScriptedLive(RuntimeError("down"))))
+    assert (ended_by, seconds, delivered) == ("persona_unavailable", [], [])
+    (ended_by, _, _), delivered, _, actor = asyncio.run(
+        _persona_run(Connection(*spoken("Disclosure.")), ScriptedLive(PersonaTurn("unused")), takeover=lambda: True))
+    assert (ended_by, delivered, actor.said) == ("takeover", [], [])
+
+
+def test_each_voice_persona_has_its_own_agent_name_and_the_default_keeps_the_original():
+    assert agent_session.agent_name() == "gg-voice" and agent_session.agent_name("kees-return") == "gg-voice-kees-return"
+
+
+def test_a_demo_persona_is_served_by_its_own_voice_agent_and_the_journey_is_audited(monkeypatch, sample_simulations):
+    from contextlib import asynccontextmanager
+
+    from governedgraph.agents.live_persona import PersonaTurn
+    from governedgraph.voice.simulations import select_simulation
+
+    simulation = select_simulation("annelies")
+    connection = Connection(*spoken("Disclosure."), after_audio=spoken(
+        "The explanation.", progress={"state": "resolved", "strategy": "S1", "suspended": [], "journey_id": "J-1",
+                                      "escalated": False}))
+    opened, voices = [], []
+
+    class Realtime:
+        def connect(self, **kwargs):
+            opened.append(kwargs)
+
+            class Manager:
+                async def __aenter__(self):
+                    return connection
+
+                async def __aexit__(self, *exc):
+                    return False
+            return Manager()
+
+    class Project:
+        def __init__(self, **kwargs):
+            self.voice_agents = SimpleNamespace(realtime=Realtime())
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    @asynccontextmanager
+    async def speech(endpoint, voice, *, credential):
+        voices.append(voice)
+        yield Actor()
+    monkeypatch.setattr("azure.ai.projects.aio.AIProjectClient", Project)
+    monkeypatch.setattr(presenter, "open_speech", speech)
+    monkeypatch.setenv("AZURE_VOICE_LIVE_ENDPOINT", "https://voice.invalid")
+    live = ScriptedLive(PersonaTurn("Explain my letter"), PersonaTurn("Thank you", done=True))
+    live.card = simulation.card()
+
+    def report(request):
+        rows = [{"journey_id": "J-1", "response_id": name, "numeric_fidelity_passed": True} for name in ("r1", "r2")]
+        return httpx.Response(200, json={"records": rows, "delivered_response_ids": ["r1", "r2"]})
+    socket = Socket()
+
+    async def run():
+        client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
+        await presenter.serve_agent(socket, object(), client, simulation.member_ref, "token", simulation=simulation, live=live)
+    asyncio.run(run())
+    assert opened[0]["agent_name"] == "gg-voice-annelies" and voices == [simulation.card().voice]
+    kinds = [item["kind"] for item in socket.sent if isinstance(item, dict)]
+    assert kinds.index("progress") < kinds.index("session_ended") < kinds.index("complete")
+    spoken_by = [(item["role"], item["text"]) for item in socket.sent if isinstance(item, dict) and item["kind"] == "audio"]
+    assert spoken_by == [("counsellor", "Disclosure."), ("persona", "Explain my letter"),
+                         ("counsellor", "The explanation."), ("persona", "Thank you")]
+    complete = socket.sent[-1]
+    assert complete["session_ended"] is True and complete["ended_by"] == "persona"
+    assert complete["audit_written"] is True and complete["numeric_fidelity"] is True

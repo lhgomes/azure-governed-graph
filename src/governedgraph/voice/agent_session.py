@@ -14,6 +14,11 @@ from dataclasses import dataclass, field
 from governedgraph.voice.voice_live_bridge import PCM_RATE, VoiceError, validate_pcm
 
 AGENT_NAME = "gg-voice"
+
+
+def agent_name(simulation_id: str | None = None) -> str:
+    """The voice agent whose pinned engine version serves the demo persona's synthetic member, else the default one."""
+    return f"{AGENT_NAME}-{simulation_id}" if simulation_id else AGENT_NAME
 CHUNK_BYTES = PCM_RATE // 5 * 2  # 200 ms of PCM16 mono
 TRAILING_SILENCE_SECONDS = 1.2
 SETTLE_SECONDS = 1.5

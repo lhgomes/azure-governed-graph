@@ -46,6 +46,7 @@ from governedgraph.voice.conversation_engine import (
 
 ORCHESTRATOR_URL_ENV = "GOVERNEDGRAPH_ORCHESTRATOR_URL"
 BINDING_ENV = "GOVERNEDGRAPH_VOICE_ENGINE_BINDING"
+SIMULATION_ENV = "GOVERNEDGRAPH_VOICE_ENGINE_SIMULATION"
 
 
 
@@ -169,8 +170,8 @@ def _binding() -> MemberBinding | None:
 
     from governedgraph.voice.dev_member_binding import DevIssuerMemberBinding
 
-    return DevIssuerMemberBinding(DefaultAzureCredential(),
-                                  httpx.AsyncClient(timeout=30, follow_redirects=False))
+    return DevIssuerMemberBinding(DefaultAzureCredential(), httpx.AsyncClient(timeout=30, follow_redirects=False),
+                                  simulation_id=os.getenv(SIMULATION_ENV) or None)
 
 
 if __name__ == "__main__":

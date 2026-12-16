@@ -58,7 +58,9 @@ Until Foundry delivers a verified end-user identity (gap 1), [dev_member_binding
 stands in for the missing member identity provider behind the same contract. It is dev-only and refuses to start unless
 `AZURE_ENV_NAME=gg-dev` and `GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING=true`.
 
-- It ignores the caller context and binds the single synthetic demo member, so a caller cannot choose a member.
+- It ignores the caller context, so a caller cannot choose a member. It binds the synthetic demo member, or, when the engine
+  version's environment names a demo persona (`GOVERNEDGRAPH_VOICE_ENGINE_SIMULATION`), that persona's member, accessibility
+  mode, contact type and language. The voice agent pins an engine version, so the choice is made at delivery, not by a client.
 - The engine authenticates to the dev issuer with its own Entra identity (the hosted agent identity, through
   the hosted-agent token service) and holds the 15-minute bearer only in memory, renewing it before expiry.
 - The issuer accepts a second application caller, set through `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID`. Both
@@ -123,8 +125,9 @@ and the voice agent were created and the engine version reached `active`. What a
 - Only audio, transcripts and structured items cross the voice protocol. The engine's non-spoken `response.output_data.done`
   item arrives at the client as `response.invocation.delta` with its `delta` object intact, so the dev demo can show the same
   closed turn evidence (state, strategy, ranked and suspended strategies, arm, audit status, turn trace, outcome offer).
-- Not yet known: whether the session carries anything that lets a client choose the synthetic member (the persona-to-member
-  mapping of the old demo), or whether a client can send a structured input item.
+- The persona-to-member mapping is solved without any client input: see "Demo personas" below. Whether the session carries
+  anything a client could use to choose a member, or whether a client can send a structured input item, is still unknown and
+  is not needed.
 
 **Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
 engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
@@ -136,9 +139,25 @@ The demo page has a **Voice agent** button next to Voice and Chat. It opens a se
 with the page's microphone and speaker in between: the opening is the engine's approved AI disclosure, each push-to-talk
 recording is relayed to the agent, and the agent's transcript, spoken answer and turn evidence (state, strategy, suspended
 strategies, arm, audit status, outcome offer) fill the same conversation and progress panels. The orchestrator's runtime identity
-already holds Foundry User on the account, so no new role is needed. The Voice button, the chat and the persona
-simulations keep their existing implementation, which does not go through the voice agent. In this mode "Talk to a person"
-asks you to say the request aloud, and answer feedback is not offered. All members are the default synthetic member.
+already holds Foundry User on the account, so no new role is needed. The Voice button and the chat keep their existing
+implementation, which does not go through the voice agent. In this mode "Talk to a person" asks you to say the request
+aloud, and answer feedback is not offered. The member is the default synthetic member.
+
+### Demo personas
+
+A voice persona (a story whose channel is voice) keeps its customer side as it was: the live persona agent writes what the
+member says and the actor voice speaks it. The company side is now the voice agent: the actor's audio goes to the persona's
+own agent, `gg-voice-<simulation id>`, and the governed engine behind it decides what is said. Chat personas stay on the chat
+path, because their company side is text. **Take over as the member** continues on the same agent session.
+
+The delivery builds the engine image with the sample's persona projection, then publishes one engine version per voice persona
+(its environment names the persona) and one voice agent per persona pinned to that version, with the persona's guide voice.
+All versions belong to the one engine agent, so they share its single Entra identity and its single issuer, telemetry and
+registration grants. A client only picks the agent name, so no member selector crosses the voice protocol.
+
+The engine exports its own telemetry to Application Insights, where local authentication is off, so its identity holds
+Monitoring Metrics Publisher on that one component (assigned in `voice-demo.bicep`, because the identity exists only after the
+engine is published).
 
 With `azure-ai-projects` 2.12.0 the client is `AIProjectClient(..., allow_preview=True).voice_agents.realtime` (2.9.0 had it
 under `beta`, and 2.12.0 has no `beta.voice_agents.realtime`). Without `allow_preview` the handshake lacks the

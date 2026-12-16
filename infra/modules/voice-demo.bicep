@@ -9,6 +9,7 @@ param runtimeClientId string
 @description('Foundry agent identity of the gg-dev voice engine; empty leaves the issuer open to the runtime bridge only.')
 param voiceEnginePrincipalId string = ''
 param voiceEngineClientId string = ''
+param appInsightsName string
 param clientId string
 param operatorId string
 param origin string
@@ -20,6 +21,17 @@ var engineEnv = empty(voiceEnginePrincipalId) ? [] : [
   { name: 'VOICE_ENGINE_PRINCIPAL_ID', value: voiceEnginePrincipalId }
   { name: 'VOICE_ENGINE_CLIENT_ID', value: voiceEngineClientId }
 ]
+resource insights 'Microsoft.Insights/components@2020-02-02' existing = { name: appInsightsName }
+// The engine exports its telemetry with its own identity; local auth is off, so it must publish metrics (and nothing else) here.
+resource engineTelemetry 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(voiceEnginePrincipalId)) {
+  scope: insights
+  name: guid(insights.id, voiceEnginePrincipalId, 'metrics-publisher')
+  properties: {
+    principalId: voiceEnginePrincipalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '3913510d-42f4-4e42-8a64-420c390055eb')
+  }
+}
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' existing = { name: 'kv-gg-${take(token, 13)}' }
 resource issuer 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-gg-voice-issuer'

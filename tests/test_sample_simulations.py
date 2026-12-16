@@ -416,7 +416,7 @@ def test_member_bearer_sends_mapping_only_to_internal_issuer(monkeypatch):
     assert seen[0].headers["authorization"] == "Bearer runtime-application-token"
 
 
-@pytest.mark.parametrize("simulation_id", ["annelies", "joost", "samira", "kees", "adversarial"])
+@pytest.mark.parametrize("simulation_id", ["joost", "samira", "adversarial"])
 def test_live_simulation_binds_member_channel_accessibility_and_protective_outcomes(
         host, monkeypatch, simulation_id):
     import azure.identity.aio
@@ -524,3 +524,54 @@ def test_live_simulation_binds_member_channel_accessibility_and_protective_outco
         assert frames[-2] == {"kind": "session_ended"} and frames[-1]["session_ended"] is True
         assert frames[-1]["ended_by"] == "persona"
         assert utterances == [simulation.opening]
+
+
+@pytest.mark.parametrize("simulation_id", ["annelies", "annelies-return", "kees", "kees-return"])
+def test_voice_persona_engine_binds_member_accessibility_contact_type_and_language(host, monkeypatch, simulation_id):
+    """Voice personas are served by their own voice agent; the engine version it pins binds the persona's member."""
+    from test_voice_conversation_engine import Transport, _dev_environment
+
+    from governedgraph.voice import dev_member_binding
+    from governedgraph.voice.conversation_engine import GovernedConversationEngine
+
+    simulation = select_simulation(simulation_id)
+    requests = []
+
+    class Authenticator:
+        def verify(self, token):
+            member = jwt.decode(token, options={"verify_signature": False}, algorithms=["HS256"])["member"]
+            if member not in domain.demo()["trace_members"]:
+                raise jwt.InvalidTokenError("unapproved synthetic token")
+            return MemberIdentity(member, True)
+
+    async def bearer(credential, client, *, member_ref):
+        return jwt.encode({"exp": 4102444800, "member": member_ref}, "unused-test-key-of-sufficient-length-0123456789",
+                          algorithm="HS256")
+
+    async def record(request):
+        requests.append(request)
+
+    monkeypatch.setattr(api, "member_authenticator", Authenticator())
+    monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
+    _dev_environment(monkeypatch)
+
+    async def scenario():
+        client = httpx.AsyncClient(base_url="https://synthetic/", transport=host.transport,
+                                   event_hooks={"request": [record]})
+        engine = GovernedConversationEngine(client, dev_member_binding.DevIssuerMemberBinding(
+            object(), httpx.AsyncClient(), simulation_id=simulation_id))
+        transport = Transport()
+        await engine.start(transport, "1.0", {"member_ref": "MBR-claimed-by-caller"})
+        await engine.accepted(transport, transport.kinds("created")[0][1])
+        await engine.message(transport, "i1", simulation.opening)
+        await engine.idle(transport)
+        assert transport.kinds("done"), "the persona's opening was not answered"
+    asyncio.run(scenario())
+    assert json.loads(requests[0].content) == {
+        "channel": "voice", "accessibility_mode": simulation.accessibility_mode,
+        **({"contact_type": simulation.contact_type} if simulation.contact_type != "first_contact" else {}),
+        "language": simulation.card().language,
+    }
+    assert all(jwt.decode(request.headers["authorization"].removeprefix("Bearer "), options={"verify_signature": False},
+                          algorithms=["HS256"])["member"] == simulation.member_ref for request in requests)
+    assert json.loads(requests[1].content) == {"utterance": simulation.opening}

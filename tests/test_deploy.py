@@ -1834,7 +1834,8 @@ def test_voice_agent_infrastructure_is_dedicated_and_created_with_the_account():
     assert registry.count("roleAssignments@") == 1 and "scope: registry" in registry
     assert "principalId: projectPrincipalId" in registry
     module = (delivery.ROOT / "infra/modules/voice-demo.bicep").read_text()
-    assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module and "roleAssignments" not in module
+    assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module and module.count("roleAssignments@") == 1
+    assert "scope: insights" in module and "3913510d-42f4-4e42-8a64-420c390055eb" in module
     assert "ingress: { external: true," in module
     assert "configuration.?voiceEnginePrincipalId ?? ''" in (
         delivery.ROOT / "examples/pension_wtp/infra/workloads.bicep").read_text()

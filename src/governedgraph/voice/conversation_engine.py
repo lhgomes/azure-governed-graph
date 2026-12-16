@@ -60,6 +60,7 @@ class BoundMember:
     token: Callable[[], str]
     accessibility_mode: str = "standard"
     language: str | None = None
+    contact_type: str = "first_contact"
     refresh: Callable[[], Awaitable[None]] | None = None
 
 
@@ -137,8 +138,10 @@ class GovernedConversationEngine:
             return
         session = _Session(transport, OrchestratorChannel(self.client, member.token), member.refresh)
         try:
-            started = await session.channel.start(member.accessibility_mode, channel="voice",
-                                                  **({"language": member.language} if member.language else {}))
+            started = await session.channel.start(
+                member.accessibility_mode, channel="voice",
+                **({"contact_type": member.contact_type} if member.contact_type != "first_contact" else {}),
+                **({"language": member.language} if member.language else {}))
         except (VoiceError, httpx.HTTPError, ContractError, OSError, TimeoutError):
             log.error("voice_engine_journey_start_failed")
             await transport.reject("journey_unavailable", retriable=True)

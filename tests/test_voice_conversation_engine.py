@@ -324,3 +324,30 @@ def test_progress_evidence_is_emitted_only_when_asked_and_never_repeats_the_repl
                 assert data[0][2]["state"] == "explaining" and ANSWER not in json.dumps(data[0][2])
                 assert [e[0] for e in transport.events[-3:]] == ["text_done", "data_done", "done"]
     asyncio.run(run())
+
+
+def test_b7_a_persona_engine_version_binds_only_the_persona_member_never_the_caller_choice(monkeypatch, sample_simulations):
+    from governedgraph.voice import dev_member_binding
+    from governedgraph.voice.simulations import select_simulation
+
+    _dev_environment(monkeypatch)
+    wanted = select_simulation("kees-return")
+    requested = []
+
+    async def bearer(credential, client, **kwargs):
+        requested.append(kwargs)
+        return _synthetic_token(4102444800)
+
+    monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
+
+    async def run():
+        binding = dev_member_binding.DevIssuerMemberBinding(object(), httpx.AsyncClient(), simulation_id="kees-return")
+        member = await binding.authenticate({"member_ref": "MBR-claimed-by-caller"})
+        assert requested == [{"member_ref": wanted.member_ref}]
+        assert (member.accessibility_mode, member.contact_type, member.language) == (
+            wanted.accessibility_mode, wanted.contact_type, wanted.card().language)
+        _, _, orchestrator = await session(binding=binding)
+        started = [body for path, _, body in orchestrator.requests if path == "/journeys"]
+        assert started == [{"channel": "voice", "accessibility_mode": wanted.accessibility_mode,
+                            "contact_type": "second_contact", "language": wanted.card().language}]
+    asyncio.run(run())

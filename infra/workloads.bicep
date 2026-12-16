@@ -278,6 +278,7 @@ module voiceDemo 'modules/voice-demo.bicep' = if (environmentName == 'gg-dev' &&
     operatorId: voiceDemoOperatorId
     voiceEnginePrincipalId: voiceEnginePrincipalId
     voiceEngineClientId: voiceEngineClientId
+    appInsightsName: last(split(monitoring.outputs.appInsightsId, '/'))
     origin: 'https://apim-gg-${token}.azure-api.net'
     memberTokenIssuer: memberTokenIssuer
     orchestratorUrl: compute.outputs.orchestratorUrl

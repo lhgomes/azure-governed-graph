@@ -109,8 +109,27 @@ def test_first_run_registers_the_engine_after_it_exists_and_a_rerun_does_not_reg
     identity, presenter = voice_agent.publish(None, inputs, COMPOSITION, FOUNDATION, register, project=project)
     assert identity == {"principal_id": PRINCIPAL, "client_id": CLIENT} and presenter == {"client_id": "presenter"}
     assert calls == ["", PRINCIPAL]
-    assert [name for name, _ in agents.created] == [voice_agent.ENGINE, voice_agent.VOICE]
-    assert agents.created[1][1].as_dict()["conversation_engine"]["version"] == "1"
+    personas = [row["simulation_id"] for row in voice_agent.voice_simulations(COMPOSITION)]
+    assert personas and all(not name.startswith("joost") for name in personas)
+    created = [name for name, _ in agents.created]
+    assert created == [voice_agent.ENGINE] * (1 + len(personas)) + [voice_agent.VOICE] + [
+        f"{voice_agent.VOICE}-{name}" for name in personas]
     calls.clear()
     voice_agent.publish(None, inputs, COMPOSITION, FOUNDATION, register, project=project)
-    assert calls == [PRINCIPAL] and len(agents.created) == 2
+    assert calls == [PRINCIPAL] and len(agents.created) == len(created)
+
+
+def test_each_voice_persona_gets_its_own_engine_version_and_voice_agent_bound_to_its_member(monkeypatch):
+    monkeypatch.setattr(voice_agent, "engine_image", lambda *args: "crve.azurecr.io/engine@sha256:x")
+    agents = Agents(statuses=("active",))
+    voice_agent.publish(None, SimpleNamespace(subscription="sub"), COMPOSITION, FOUNDATION,
+                        lambda principal: {"client_id": "presenter"}, project=SimpleNamespace(agents=agents))
+    engines = {definition.as_dict()["environment_variables"].get("GOVERNEDGRAPH_VOICE_ENGINE_SIMULATION"): index + 1
+               for index, (name, definition) in enumerate(agents.created) if name == voice_agent.ENGINE}
+    assert None in engines and {"annelies", "annelies-return", "kees", "kees-return"} <= set(engines)
+    pinned = {name: definition.as_dict()["conversation_engine"]["version"]
+              for name, definition in agents.created if name != voice_agent.ENGINE}
+    assert pinned[voice_agent.VOICE] == str(engines[None])
+    for persona in ("annelies", "kees-return"):
+        assert pinned[f"{voice_agent.VOICE}-{persona}"] == str(engines[persona])
+    assert not [name for name in pinned if "joost" in name or "samira" in name or "daan" in name]
