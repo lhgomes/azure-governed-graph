@@ -27,6 +27,7 @@ PROTOCOL_VERSION = "1.0"
 MAX_UTTERANCE_CHARS = 4000
 MAX_REPLY_CHARS = 16000
 MAX_INPUTS_PER_SESSION = 500
+MAX_QUEUED_INPUTS = 16
 MAX_DISCLOSURE_ATTEMPTS = 3
 DISCLOSURE_ADMISSION_MS = 5000
 HANDOVER_UTTERANCE = "I want a human advisor"
@@ -88,7 +89,8 @@ class _Session:
     closed: bool = False
     seen: set[str] = field(default_factory=set)
     interrupted: set[str] = field(default_factory=set)
-    turn: asyncio.Task | None = None
+    inputs: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=MAX_QUEUED_INPUTS))
+    worker: asyncio.Task | None = None
 
 
 def _stable_id(prefix: str, *parts: str) -> str:
@@ -168,25 +170,35 @@ class GovernedConversationEngine:
             await self._offer_disclosure(session)
 
     async def message(self, transport: EngineTransport, item_id: str, text: str | None) -> None:
+        """Queue the input. Replies and declines must answer the oldest unanswered input, so one worker takes them in order."""
         session = self._active(transport)
         if session is None or item_id in session.seen:
             return
-        if len(session.seen) >= MAX_INPUTS_PER_SESSION:
+        if len(session.seen) >= MAX_INPUTS_PER_SESSION or session.inputs.full():
             await self._close(session, "session_input_limit")
             return
         session.seen.add(item_id)
-        reason = (
-            "unsupported_input" if text is None
-            else "invalid_input" if not text.strip() or len(text) > MAX_UTTERANCE_CHARS
-            else "disclosure_pending" if not session.disclosed
-            else "turn_in_progress" if session.turn is not None and not session.turn.done()
-            else None
-        )
-        if reason is not None:
-            await transport.none((item_id,), reason)
-            return
-        # Return promptly so barge-in and cancellation events can still be received.
-        session.turn = asyncio.create_task(self._turn(session, item_id, text))
+        session.inputs.put_nowait((item_id, text))
+        if session.worker is None:
+            # Return promptly so barge-in and cancellation events can still be received.
+            session.worker = asyncio.create_task(self._work(session))
+
+    async def _work(self, session: _Session) -> None:
+        while not session.closed:
+            item_id, text = await session.inputs.get()
+            try:
+                reason = (
+                    "unsupported_input" if text is None
+                    else "invalid_input" if not text.strip() or len(text) > MAX_UTTERANCE_CHARS
+                    else "disclosure_pending" if not session.disclosed
+                    else None
+                )
+                if reason is not None:
+                    await session.transport.none((item_id,), reason)
+                else:
+                    await self._turn(session, item_id, text)
+            finally:
+                session.inputs.task_done()
 
     async def no_input(self, transport: EngineTransport, item_id: str, count: int) -> None:
         session = self._active(transport)
@@ -260,16 +272,16 @@ class GovernedConversationEngine:
         await session.transport.end_call(reason)
 
     async def idle(self, transport: EngineTransport) -> None:
-        """Wait for the in-flight turn, if any."""
+        """Wait until every queued input has been answered."""
         session = self._sessions.get(id(transport))
-        if session is not None and session.turn is not None:
-            await asyncio.gather(session.turn, return_exceptions=True)
+        if session is not None and session.worker is not None:
+            await session.inputs.join()
 
     async def end(self, transport: EngineTransport) -> None:
         session = self._sessions.pop(id(transport), None)
         if session is None:
             return
         session.closed = True
-        if session.turn is not None and not session.turn.done():
-            session.turn.cancel()
-            await asyncio.gather(session.turn, return_exceptions=True)
+        if session.worker is not None and not session.worker.done():
+            session.worker.cancel()
+            await asyncio.gather(session.worker, return_exceptions=True)

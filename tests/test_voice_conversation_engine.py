@@ -114,6 +114,7 @@ def test_art50_disclosure_is_the_orchestrator_text_and_input_waits_for_it():
         created = transport.kinds("created")[0]
         assert created[2] is None
         await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
         assert transport.kinds("none") == [("none", ("i1",), "disclosure_pending")]
         await engine.accepted(transport, created[1])
         assert transport.spoken(created[1]) == DISCLOSURE
@@ -170,6 +171,7 @@ def test_b7_engine_never_accepts_structured_or_oversized_input():
         await engine.message(transport, "i1", None)
         await engine.message(transport, "i2", "x" * 4001)
         await engine.message(transport, "i3", "   ")
+        await engine.idle(transport)
         assert [e[2] for e in transport.kinds("none")] == ["unsupported_input", "invalid_input", "invalid_input"]
         assert [r for r in orchestrator.requests if r[0] != "/journeys"] == []
     asyncio.run(run())
@@ -278,4 +280,26 @@ def test_engine_renews_the_member_bearer_before_each_orchestrator_call():
         await engine.message(transport, "i1", "Explain my letter")
         await engine.idle(transport)
         assert len(renewals) == 1
+    asyncio.run(run())
+
+
+def test_inputs_arriving_during_a_turn_are_answered_in_order_never_declined_out_of_order():
+    async def run():
+        release = asyncio.Event()
+        engine, transport, _ = await session(Orchestrator())
+        first_turn = engine._sessions[id(transport)].channel.turn
+
+        async def held(journey_id, text, request_id):
+            if text == "Hello!":
+                await release.wait()
+            return await first_turn(journey_id, text, request_id)
+        engine._sessions[id(transport)].channel.turn = held
+        await engine.message(transport, "i1", "Hello!")
+        await engine.message(transport, "i2", "Explain my letter")
+        await asyncio.sleep(0)
+        assert transport.kinds("none") == []
+        release.set()
+        await engine.idle(transport)
+        answers = [event[2] for event in transport.kinds("created")[1:]]
+        assert answers == [("i1",), ("i2",)] and transport.kinds("none") == []
     asyncio.run(run())
