@@ -140,6 +140,11 @@ already holds Foundry User on the account, so no new role is needed. The Voice b
 simulations keep their existing implementation, which does not go through the voice agent. In this mode "Talk to a person"
 asks you to say the request aloud, and answer feedback is not offered. All members are the default synthetic member.
 
+With `azure-ai-projects` 2.12.0 the client is `AIProjectClient(..., allow_preview=True).voice_agents.realtime` (2.9.0 had it
+under `beta`, and 2.12.0 has no `beta.voice_agents.realtime`). Without `allow_preview` the handshake lacks the
+`Foundry-Features: VoiceAgents=V1Preview` opt-in and is refused with 403. Speaking while the disclosure is still playing
+interrupts it, and the engine then repeats the disclosure before answering, so wait for it to finish.
+
 ## Gaps to raise with the Foundry product group
 
 Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn on 2026-12-15 unless marked unverified.
