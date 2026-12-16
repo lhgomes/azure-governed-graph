@@ -20,6 +20,7 @@ from azure.ai.agentserver.invocations.voice import (
     ResponseDone,
     ResponseDropped,
     ResponseNone,
+    ResponseOutputDataDone,
     ResponseOutputTextDelta,
     ResponseOutputTextDone,
     ResponseTimeout,
@@ -75,6 +76,9 @@ class SdkTransport(EngineTransport):
     async def text_done(self, response_id: str, item_id: str, text: str) -> None:
         await self.session.send(ResponseOutputTextDone(response_id=response_id, item_id=item_id, text=text))
 
+    async def data_done(self, response_id: str, item_id: str, data: dict) -> None:
+        await self.session.send(ResponseOutputDataDone(response_id=response_id, item_id=item_id, data=data))
+
     async def done(self, response_id: str) -> None:
         await self.session.send(ResponseDone(response_id=response_id))
 
@@ -94,7 +98,7 @@ def _utterance(event: UserMessage) -> str | None:
 
 def create_app(client: httpx.AsyncClient, binding: MemberBinding | None = None,
                **host_options: Any) -> VoiceAgentServerHost:
-    engine = GovernedConversationEngine(client, binding)
+    engine = GovernedConversationEngine(client, binding, emit_progress=binding is not None)
     app = VoiceAgentServerHost(**host_options)
     transports: dict[Session, SdkTransport] = {}
 

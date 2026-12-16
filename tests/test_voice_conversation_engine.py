@@ -42,6 +42,9 @@ class Transport:
     async def text_done(self, response_id, item_id, text):
         self.events.append(("text_done", response_id, text))
 
+    async def data_done(self, response_id, item_id, data):
+        self.events.append(("data_done", response_id, data))
+
     async def done(self, response_id):
         self.events.append(("done", response_id))
 
@@ -302,4 +305,22 @@ def test_inputs_arriving_during_a_turn_are_answered_in_order_never_declined_out_
         await engine.idle(transport)
         answers = [event[2] for event in transport.kinds("created")[1:]]
         assert answers == [("i1",), ("i2",)] and transport.kinds("none") == []
+    asyncio.run(run())
+
+
+def test_progress_evidence_is_emitted_only_when_asked_and_never_repeats_the_reply_text():
+    async def run():
+        for emit in (False, True):
+            client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(Orchestrator()))
+            engine = GovernedConversationEngine(client, Binding(), emit_progress=emit)
+            transport = Transport()
+            await engine.start(transport, "1.0", None)
+            await engine.accepted(transport, transport.kinds("created")[0][1])
+            await engine.message(transport, "i1", "Explain my letter")
+            await engine.idle(transport)
+            data = transport.kinds("data_done")
+            assert bool(data) is emit
+            if emit:
+                assert data[0][2]["state"] == "explaining" and ANSWER not in json.dumps(data[0][2])
+                assert [e[0] for e in transport.events[-3:]] == ["text_done", "data_done", "done"]
     asyncio.run(run())

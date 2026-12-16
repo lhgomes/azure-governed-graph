@@ -45,6 +45,7 @@ class EngineTransport(Protocol):
                       admission_timeout_ms: int | None = None, supersede_key: str | None = None) -> None: ...
     async def delta(self, response_id: str, item_id: str, text: str) -> None: ...
     async def text_done(self, response_id: str, item_id: str, text: str) -> None: ...
+    async def data_done(self, response_id: str, item_id: str, data: dict) -> None: ...
     async def done(self, response_id: str) -> None: ...
     async def none(self, in_reply_to: tuple[str, ...], reason: str) -> None: ...
     async def end_call(self, reason: str) -> None: ...
@@ -97,9 +98,22 @@ def _stable_id(prefix: str, *parts: str) -> str:
     return prefix + hashlib.sha256(":".join(parts).encode()).hexdigest()[:32]
 
 
+def reply_progress(reply) -> dict:
+    """The closed, figure-free turn evidence the dev demo shows; the reply text is never repeated in it."""
+    return {"state": reply.state, "strategy": reply.strategy_id, "suspended": reply.suspended, "ranked": reply.ranked,
+            "snapshot_id": reply.snapshot_id, "audit_status": reply.audit_status, "request_id": reply.request_id,
+            "arm": reply.arm, "journey_id": reply.journey_id, "workflow_steps": reply.workflow_steps,
+            "composition_source": reply.composition_source, "turn_trace": reply.turn_trace,
+            "escalated": reply.escalated,
+            **({"response_id": reply.response_id} if reply.response_id is not None else {}),
+            **({"outcome_offer": reply.outcome_offer} if reply.outcome_offer is not None else {}),
+            **({"learning_feedback": reply.learning_feedback} if reply.learning_feedback is not None else {})}
+
+
 class GovernedConversationEngine:
-    def __init__(self, client: httpx.AsyncClient, binding: MemberBinding | None = None):
+    def __init__(self, client: httpx.AsyncClient, binding: MemberBinding | None = None, *, emit_progress: bool = False):
         self.client = client
+        self.emit_progress = emit_progress
         self.binding = binding or UnboundMemberBinding()
         self._sessions: dict[int, _Session] = {}
 
@@ -108,6 +122,7 @@ class GovernedConversationEngine:
         return session if session is not None and not session.closed else None
 
     async def start(self, transport: EngineTransport, protocol_version: str, caller: Mapping | None) -> None:
+        log.info("voice_engine_session_start", extra={"caller_keys": sorted(caller) if caller else []})
         if protocol_version != PROTOCOL_VERSION:
             await transport.reject("protocol_mismatch", retriable=False)
             return
@@ -219,7 +234,7 @@ class GovernedConversationEngine:
             if reply.duplicate:
                 await session.transport.none((item_id,), "duplicate_turn")
                 return
-            await self._speak(session, item_id, reply.text)
+            await self._speak(session, item_id, reply.text, reply_progress(reply) if self.emit_progress else None)
         except asyncio.CancelledError:
             raise
         except (VoiceError, httpx.HTTPError, ContractError, ValueError, OSError, TimeoutError):
@@ -248,13 +263,14 @@ class GovernedConversationEngine:
             log.error("voice_engine_handover_failed", extra={"journey_id": session.journey_id})
             await self._close(session, "service_unavailable")
 
-    async def _speak(self, session: _Session, item_id: str, text: str) -> None:
+    async def _speak(self, session: _Session, item_id: str, text: str, progress: dict | None = None) -> None:
         """Speak only complete, already gated text; sentences are partitioned, never rewritten."""
         response_id = session.transport.new_response_id()
         await session.transport.created(response_id, in_reply_to=(item_id,))
-        await self._send_text(session, response_id, text)
+        await self._send_text(session, response_id, text, progress)
 
-    async def _send_text(self, session: _Session, response_id: str, text: str) -> None:
+    async def _send_text(self, session: _Session, response_id: str, text: str,
+                         progress: dict | None = None) -> None:
         output_id = session.transport.new_item_id()
         for sentence in checked_sentences(text):
             if response_id in session.interrupted or session.closed:
@@ -262,6 +278,8 @@ class GovernedConversationEngine:
             await session.transport.delta(response_id, output_id, sentence)
         if response_id not in session.interrupted and not session.closed:
             await session.transport.text_done(response_id, output_id, text)
+            if progress is not None:
+                await session.transport.data_done(response_id, session.transport.new_item_id(), progress)
             await session.transport.done(response_id)
 
     async def _close(self, session: _Session, reason: str) -> None:
