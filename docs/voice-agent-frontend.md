@@ -78,8 +78,14 @@ Leaving both inputs out changes nothing: the fingerprint, parameters, issuer env
 standard or net-new delivery are identical. Removing them after use makes the next run refuse, because bootstrap does not
 delete an assignment it finds ("do not widen or delete it"); remove the role assignment deliberately instead.
 
-The agent identity, the orchestrator and issuer being reachable from a hosted agent, and the Entra token service
-returning a token for the issuer audience are all unverified.
+**Blocker found on 2026-12-16: a Foundry hosted agent cannot reach this deployment's internal endpoints.** Hosted agents
+reach private resources only when the Foundry account was created with virtual network injection, which cannot be added to
+an existing account (see [Configure virtual networks](https://learn.microsoft.com/azure/foundry/agents/how-to/virtual-networks)).
+This account has none, while the Container Apps environment is internal, the orchestrator and the dev issuer have internal
+ingress, and the vault has public access disabled. The engine can reach only the public APIM gateway, whose `/journey`
+routes accept a member bearer but expose no issuer. Until that is resolved, the engine cannot start a journey in gg-dev.
+The two delivery inputs above are therefore not yet usable; replacing them with a single-run step that creates the engine
+agent and reads `instance_identity` waits on that decision.
 
 ## Gaps to raise with the Foundry product group
 
@@ -101,6 +107,8 @@ Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn 
    (1 s target) has no supported equivalent; `interim_response` is documented for model-backed agents only.
 6. **Content-free tracing and storage (unverified).** Confirm that `store: false` and voice-pipeline tracing capture no
    transcripts, and ask for a redaction control.
-7. **Private connectivity (unverified).** Confirm a hosted agent can reach an internal-ingress orchestrator through
-   VNet integration, and that `voice_conversation_engine` is available in swedencentral.
+7. **Private connectivity (blocking for this deployment).** Outbound virtual network injection must be chosen when the
+   Foundry account is created, so an existing account cannot reach internal-only workloads. Ask for injection on an
+   existing account, or a supported private path from a hosted agent to APIM or Container Apps. Region availability of
+   `voice_conversation_engine` in swedencentral is still unverified.
 8. **Maturity.** The SDK classes are marked experimental and part of the feature is preview.
