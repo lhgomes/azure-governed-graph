@@ -474,7 +474,7 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
         await audio.play(reply.pcm)
 
     async with AIProjectClient(endpoint=settings.project_endpoint, credential=credential) as project:
-        async with project.beta.voice_agents.realtime.connect(agent_name=AGENT_NAME,
+        async with project.voice_agents.realtime.connect(agent_name=AGENT_NAME,
                                                                agent_session_id=uuid4().hex) as connection:
             session = AgentSession(connection)
             await deliver(await session.opening())

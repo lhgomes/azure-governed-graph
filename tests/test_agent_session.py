@@ -138,7 +138,7 @@ def test_the_demo_relays_the_microphone_to_the_agent_and_reports_the_audited_jou
 
     class Project:
         def __init__(self, **kwargs):
-            self.beta = SimpleNamespace(voice_agents=SimpleNamespace(realtime=Realtime()))
+            self.voice_agents = SimpleNamespace(realtime=Realtime())
 
         async def __aenter__(self):
             return self
