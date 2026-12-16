@@ -102,7 +102,29 @@ Entra identity gets no role on any Azure resource.
   the issuer resolve to their private endpoint; no NSG or firewall is defined on that subnet.
 - `az deployment sub validate` of the real foundation template with the voice agent enabled succeeds in this subscription.
 
-**Observed on a real deployment (2026-12-16, germanywestcentral).** The foundation with network injection, the engine and the voice agent were created and the engine version reached `active`. A first voice session reached the engine, which reached the issuer through the injected subnet and obtained its managed-identity token, but the issuer answered `404`: an ingress with `external: false` is only reachable from inside its own Container Apps environment. The issuer ingress is therefore `external: true`, which on this environment (public network access disabled) means reachable inside the VNet only, and it remains protected by the Entra application role check. This relaxes the earlier internal-ingress stand-in rule for the dev issuer alone; it is a deliberate, recorded decision.
+**Observed on a real deployment (2026-12-16, germanywestcentral; Search in swedencentral).** Swedencentral could not
+create a Container Apps environment (`ManagedEnvironmentCapacityHeavyUsageError`, then an environment stuck in `Updating`
+for over two hours) and Germany West Central had no Azure AI Search capacity, so the delivery accepts both regions and keeps
+`search_location` separate. With that, the foundation (network injection, private endpoint, dedicated registry), the engine
+and the voice agent were created and the engine version reached `active`. What a live session then showed:
+
+- The platform accepts `voice_conversation_engine` 1.0.0, the engine starts in the injected subnet, obtains its
+  managed-identity token (its `oid` and `azp` match the registered identity), calls the issuer (`/issue` 200) and starts a
+  journey on the orchestrator (`/journeys` 200). The voice agent then speaks the orchestrator's approved AI disclosure.
+- A caller audio turn works end to end: Voice Live transcribes it, the engine forwards the transcript, the orchestrator
+  answers and the voice agent speaks the checked text. The first answer took about 6 to 9 seconds after the end of speech
+  (orchestrator model time included), which is above the 6 s substantive-audio target and should be measured properly.
+- The issuer answered `404` at first: an ingress with `external: false` is only reachable from inside its own Container
+  Apps environment. It is now `external: true`, which on this environment (public network access disabled) means reachable
+  inside the VNet only, still protected by the Entra application role check. This relaxes the internal-ingress stand-in
+  rule for the dev issuer alone; it is a deliberate, recorded decision.
+- The platform ended the bridge session when the engine declined a second utterance while the first was still being
+  answered: a reply or decline must cover the oldest unanswered input. The engine now answers inputs strictly in order.
+- Only audio, transcripts and structured items cross the voice protocol. The engine's non-spoken `response.output_data.done`
+  item arrives at the client as `response.invocation.delta` with its `delta` object intact, so the dev demo can show the same
+  closed turn evidence (state, strategy, ranked and suspended strategies, arm, audit status, turn trace, outcome offer).
+- Not yet known: whether the session carries anything that lets a client choose the synthetic member (the persona-to-member
+  mapping of the old demo), or whether a client can send a structured input item.
 
 **Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
 engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
