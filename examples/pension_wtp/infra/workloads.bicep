@@ -38,6 +38,8 @@ module graph '../../../infra/workloads.bicep' = {
     adminOwnerGroupId: configuration.adminOwnerGroupId
     voiceDemoClientId: configuration.voiceDemoClientId
     voiceDemoOperatorId: configuration.voiceDemoOperatorId
+    voiceEnginePrincipalId: configuration.?voiceEnginePrincipalId ?? ''
+    voiceEngineClientId: configuration.?voiceEngineClientId ?? ''
     deployVoiceDemo: configuration.deployVoiceDemo
     deployVoicePersona: configuration.deployVoicePersona
     personaAgentPublished: configuration.personaAgentPublished

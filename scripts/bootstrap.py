@@ -7,7 +7,8 @@ import os
 import re
 import time
 
-from scripts.delivery import AGENT_NAMES, AGENT_ROLES, DeliveryError, provision, public_result, run_job
+from scripts.delivery import (AGENT_NAMES, AGENT_ROLES, DeliveryError, provision, public_result, run_job,
+                              voice_engine_registration)
 
 
 def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -95,10 +96,12 @@ def entra(inputs, foundation: dict) -> dict:
     contact_app = contact(inputs.environment, security["runtimePrincipalId"], apply=True, naming_seed=inputs.naming_seed)
     console = admin(inputs.environment, foundation["gateway"]["gatewayUrl"], inputs.operator_id,
                     apply=True, naming_seed=inputs.naming_seed, owner_member=signed_in_user())
+    engine = voice_engine_registration(inputs)
     presenter = voice(inputs.environment, security["runtimePrincipalId"], inputs.operator_id,
                       foundation["gateway"]["gatewayUrl"], deploy=inputs.voice_demo, apply=True,
-                      naming_seed=inputs.naming_seed)
-    return {"strategyApiClientId": client, "strategyRecoveryOperatorId": inputs.operator_id,
+                      naming_seed=inputs.naming_seed,
+                      **({"engine": engine["voiceEnginePrincipalId"]} if engine else {}))
+    return {**engine, "strategyApiClientId": client, "strategyRecoveryOperatorId": inputs.operator_id,
             "contactCentreApiClientId": contact_app["client_id"], "contactCentreAudience": contact_app["audience"],
             "adminClientId": console["client_id"], "adminReaderGroupId": console["reader_group_id"],
             "adminOperatorGroupId": console["operator_group_id"],

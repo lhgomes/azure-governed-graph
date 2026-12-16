@@ -64,13 +64,19 @@ stands in for the missing member identity provider behind the same contract. It 
   must be set, and the presenter and issuer permissions stay separate.
 - It is selected by `GOVERNEDGRAPH_VOICE_ENGINE_BINDING=dev-issuer`; removing that setting fails closed again.
 
-Not automated, because the engine identity exists only after the agent is deployed. In the authorized delivery process,
-after `azd deploy` of [voice-agent/azure.yaml](../voice-agent/azure.yaml):
+The engine identity is delivered through the normal delivery process, as two optional private inputs. The identity exists
+only once the agent is deployed, so this is a second delivery run:
 
-1. Read the engine's agent identity principal and client IDs.
-2. Run `scripts/configure_voice_demo.py --engine <principal-id> --apply`, which assigns it only `VoiceDemo.Issue`.
-3. Set `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on the issuer container app (`ca-gg-voice-issuer`).
-4. Provide `GG_ORCHESTRATOR_URL`, `GG_VOICE_ISSUER_URL` and `VOICE_DEMO_CLIENT_ID` to the azd environment.
+1. Deploy [voice-agent/azure.yaml](../voice-agent/azure.yaml) and read the engine's agent identity principal and client IDs.
+2. Add `voice_engine_principal_id` and `voice_engine_client_id` (both, UUIDs, and `voice_demo` enabled) to the private
+   delivery inputs and rerun the delivery. Bootstrap assigns the principal only `VoiceDemo.Issue` on the presenter
+   registration, and Bicep sets `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on `ca-gg-voice-issuer`.
+   No role is granted on any Azure resource, and the change is a full delivery rather than a code-only one.
+3. Provide `GG_ORCHESTRATOR_URL`, `GG_VOICE_ISSUER_URL` and `VOICE_DEMO_CLIENT_ID` to the azd environment of the voice agent.
+
+Leaving both inputs out changes nothing: the fingerprint, parameters, issuer environment and Entra assignments of a
+standard or net-new delivery are identical. Removing them after use makes the next run refuse, because bootstrap does not
+delete an assignment it finds ("do not widen or delete it"); remove the role assignment deliberately instead.
 
 The agent identity, the orchestrator and issuer being reachable from a hosted agent, and the Entra token service
 returning a token for the issuer audience are all unverified.

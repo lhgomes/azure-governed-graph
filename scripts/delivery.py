@@ -235,6 +235,10 @@ class Inputs:
     location: str = "swedencentral"
     search_location: str = "swedencentral"
     voice_demo: bool = True
+    # The Foundry agent identity of the deployed gg-voice-engine, known only after that agent exists. Both or neither;
+    # absent for a standard or net-new delivery, which then changes nothing about the voice issuer.
+    voice_engine_principal_id: str = ""
+    voice_engine_client_id: str = ""
     environment: str = "gg-dev"
     decision_deployment: str = "decision-v1"
     # Subnets created outside the template that a redeployment must keep, as {"name", "address_prefix"} with an
@@ -288,11 +292,25 @@ class Inputs:
             raise DeliveryError("on-call destination required")
         if not isinstance(value.voice_demo, bool):
             raise DeliveryError("voice_demo must be a boolean")
+        engine = (value.voice_engine_principal_id, value.voice_engine_client_id)
+        if any(not isinstance(item, str) for item in engine) or bool(engine[0]) != bool(engine[1]):
+            raise DeliveryError("voice engine principal and client IDs must both be UUID strings, or both omitted")
+        if engine[0]:
+            for item in engine:
+                UUID(item)
+            if not value.voice_demo:
+                raise DeliveryError("the voice engine identity requires voice_demo")
         if not isinstance(value.decision_deployment, str) or not re.fullmatch(
             r"[A-Za-z0-9_-]{1,64}", value.decision_deployment
         ):
             raise DeliveryError("decision_deployment must be a non-empty Foundry deployment name")
         return value
+
+
+def voice_engine_registration(inputs) -> dict:
+    """Workload parameters naming the voice engine identity; empty unless one was supplied."""
+    principal, client = (getattr(inputs, name, "") for name in ("voice_engine_principal_id", "voice_engine_client_id"))
+    return {"voiceEnginePrincipalId": principal, "voiceEngineClientId": client} if principal and client else {}
 
 
 def parameters(data: dict) -> dict:

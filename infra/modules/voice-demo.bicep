@@ -6,6 +6,9 @@ param issuerIdentityId string
 param issuerClientId string
 param runtimePrincipalId string
 param runtimeClientId string
+@description('Foundry agent identity of the gg-dev voice engine; empty leaves the issuer open to the runtime bridge only.')
+param voiceEnginePrincipalId string = ''
+param voiceEngineClientId string = ''
 param clientId string
 param operatorId string
 param origin string
@@ -13,6 +16,10 @@ param memberTokenIssuer string
 param orchestratorUrl string
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = { name: 'cae-gg-${token}' }
+var engineEnv = empty(voiceEnginePrincipalId) ? [] : [
+  { name: 'VOICE_ENGINE_PRINCIPAL_ID', value: voiceEnginePrincipalId }
+  { name: 'VOICE_ENGINE_CLIENT_ID', value: voiceEngineClientId }
+]
 resource vault 'Microsoft.KeyVault/vaults@2023-07-01' existing = { name: 'kv-gg-${take(token, 13)}' }
 resource issuer 'Microsoft.App/containerApps@2024-03-01' = {
   name: 'ca-gg-voice-issuer'
@@ -31,7 +38,7 @@ resource issuer 'Microsoft.App/containerApps@2024-03-01' = {
       containers: [ {
         name: 'issuer'
         image: image
-        env: [
+        env: concat([
           { name: 'APP_MODULE', value: 'governedgraph.dev.member_issuer_api:app' }
           { name: 'AZURE_ENV_NAME', value: 'gg-dev' }
           { name: 'GOVERNEDGRAPH_DEPLOY_VOICE_DEMO', value: enabled ? 'true' : 'false' }
@@ -43,7 +50,7 @@ resource issuer 'Microsoft.App/containerApps@2024-03-01' = {
           { name: 'VOICE_DEMO_CLIENT_ID', value: clientId }
           { name: 'VOICE_BRIDGE_PRINCIPAL_ID', value: runtimePrincipalId }
           { name: 'VOICE_BRIDGE_CLIENT_ID', value: runtimeClientId }
-        ]
+        ], engineEnv)
         resources: { cpu: json('0.25'), memory: '0.5Gi' }
       } ]
       scale: { minReplicas: 1, maxReplicas: 1 }

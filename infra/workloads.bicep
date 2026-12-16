@@ -27,6 +27,8 @@ param personaAgentPublished bool = false
 param gapReviewAgentPublished bool = false
 param voiceDemoClientId string = ''
 param voiceDemoOperatorId string = ''
+param voiceEnginePrincipalId string = ''
+param voiceEngineClientId string = ''
 @description('Immutable P2 image; native learning and fairness schedules are configured at the approved cadence.')
 param p2ContainerImage string
 @description('Entra v2 application ID of the Strategy mutation API; roles are assigned through Microsoft Graph.')
@@ -274,6 +276,8 @@ module voiceDemo 'modules/voice-demo.bicep' = if (environmentName == 'gg-dev' &&
     runtimeClientId: security.outputs.runtimeIdentityClientId
     clientId: voiceDemoClientId
     operatorId: voiceDemoOperatorId
+    voiceEnginePrincipalId: voiceEnginePrincipalId
+    voiceEngineClientId: voiceEngineClientId
     origin: 'https://apim-gg-${token}.azure-api.net'
     memberTokenIssuer: memberTokenIssuer
     orchestratorUrl: compute.outputs.orchestratorUrl
