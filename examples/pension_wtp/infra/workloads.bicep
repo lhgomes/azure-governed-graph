@@ -3,7 +3,7 @@ targetScope = 'subscription'
 param configuration object
 
 module graph '../../../infra/workloads.bicep' = {
-  name: 'pension-wtp-workloads'
+  name: 'pension-wtp-workloads-${configuration.location}'
   params: {
     environmentName: configuration.environmentName
     location: configuration.location

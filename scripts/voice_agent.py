@@ -17,10 +17,10 @@ POLL_SECONDS, POLL_ATTEMPTS = 10, 90
 
 
 def internal_urls(foundation: dict) -> tuple[str, str]:
-    """The internal orchestrator and dev issuer endpoints, derived the way compute.bicep derives them."""
+    """The VNet-reachable orchestrator and dev issuer endpoints, derived the way compute.bicep names them."""
     domain = foundation["voiceEngine"]["environmentDefaultDomain"]
     return (f"https://ca-gg-orchestrator-{foundation['token'][:6]}.{domain}",
-            f"https://ca-gg-voice-issuer.internal.{domain}")
+            f"https://ca-gg-voice-issuer.{domain}")
 
 
 def engine_image(runner, inputs, composition, foundation: dict) -> str:

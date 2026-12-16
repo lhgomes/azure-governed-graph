@@ -50,10 +50,10 @@ def test_engine_image_is_built_only_in_the_dedicated_registry(monkeypatch):
         voice_agent.engine_image(None, inputs, COMPOSITION, {**FOUNDATION, "voiceEngine": {}})
 
 
-def test_engine_reaches_the_internal_workloads_by_the_names_compute_bicep_gives_them():
+def test_engine_reaches_the_vnet_workloads_by_the_names_compute_bicep_gives_them():
     orchestrator, issuer = voice_agent.internal_urls(FOUNDATION)
     assert orchestrator == "https://ca-gg-orchestrator-abcdef.synthetic.sweden.azurecontainerapps.io"
-    assert issuer == "https://ca-gg-voice-issuer.internal.synthetic.sweden.azurecontainerapps.io"
+    assert issuer == "https://ca-gg-voice-issuer.synthetic.sweden.azurecontainerapps.io"
     environment = voice_agent.engine_definition("image@sha256:x", COMPOSITION, FOUNDATION, "presenter").environment_variables
     assert environment["GOVERNEDGRAPH_ORCHESTRATOR_URL"] == orchestrator and environment["VOICE_DEMO_ISSUER_URL"] == issuer
     assert environment["VOICE_DEMO_CLIENT_ID"] == "presenter" and environment["AZURE_ENV_NAME"] == "gg-dev"

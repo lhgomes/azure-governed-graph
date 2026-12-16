@@ -59,7 +59,7 @@ stands in for the missing member identity provider behind the same contract. It 
 `AZURE_ENV_NAME=gg-dev` and `GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING=true`.
 
 - It ignores the caller context and binds the single synthetic demo member, so a caller cannot choose a member.
-- The engine authenticates to the existing internal dev issuer with its own Entra identity (the hosted agent identity, through
+- The engine authenticates to the dev issuer with its own Entra identity (the hosted agent identity, through
   the hosted-agent token service) and holds the 15-minute bearer only in memory, renewing it before expiry.
 - The issuer accepts a second application caller, set through `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID`. Both
   must be set, and the presenter and issuer permissions stay separate.
@@ -77,7 +77,7 @@ and no manual step:
    Foundry project identity; the shared registry is never opened to Foundry.
 2. **Images.** The engine image is built into that dedicated registry (framework layer, then the extension layer).
 3. **Identities.** Bootstrap registers the presenter, publishes the hosted engine `gg-voice-engine` (protocol
-   `voice_conversation_engine` 1.0.0) with the internal orchestrator and issuer URLs, waits until it is active, reads its
+   `voice_conversation_engine` 1.0.0) with the VNet-reachable orchestrator and issuer URLs, waits until it is active, reads its
    `instance_identity`, registers that principal for the issuer role, and publishes the voice agent `gg-voice`, pinned to
    that engine version, with `store: false`. A rerun reuses identical versions and registers again only if the identity changed.
 4. **Workloads.** Bicep sets `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on `ca-gg-voice-issuer`.
@@ -101,6 +101,8 @@ Entra identity gets no role on any Azure resource.
 - The injected subnet sits in the VNet whose private DNS zone for the Container Apps domain is linked, so the orchestrator and
   the issuer resolve to their private endpoint; no NSG or firewall is defined on that subnet.
 - `az deployment sub validate` of the real foundation template with the voice agent enabled succeeds in this subscription.
+
+**Observed on a real deployment (2026-12-16, germanywestcentral).** The foundation with network injection, the engine and the voice agent were created and the engine version reached `active`. A first voice session reached the engine, which reached the issuer through the injected subnet and obtained its managed-identity token, but the issuer answered `404`: an ingress with `external: false` is only reachable from inside its own Container Apps environment. The issuer ingress is therefore `external: true`, which on this environment (public network access disabled) means reachable inside the VNet only, and it remains protected by the Entra application role check. This relaxes the earlier internal-ingress stand-in rule for the dev issuer alone; it is a deliberate, recorded decision.
 
 **Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
 engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the

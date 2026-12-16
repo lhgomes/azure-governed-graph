@@ -31,7 +31,10 @@ resource issuer 'Microsoft.App/containerApps@2024-03-01' = {
     workloadProfileName: 'Consumption'
     configuration: {
       activeRevisionsMode: 'Single'
-      ingress: { external: false, targetPort: 8000, transport: 'http', allowInsecure: false }
+      // VNet-scoped, not internet-facing: the environment has public network access disabled. The Foundry voice
+      // engine runs in the injected agent subnet, outside this environment, so an in-environment-only ingress
+      // answers it with 404. Access stays limited by the Entra application role in access.verify.
+      ingress: { external: true, targetPort: 8000, transport: 'http', allowInsecure: false }
       registries: [ { server: 'crgg${take(token, 16)}.azurecr.io', identity: issuerIdentityId } ]
     }
     template: {
