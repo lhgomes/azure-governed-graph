@@ -473,7 +473,8 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
         audio.caption = {"role": "counsellor", "text": reply.text, "final_sentence": True, "acknowledgement": False}
         await audio.play(reply.pcm)
 
-    async with AIProjectClient(endpoint=settings.project_endpoint, credential=credential) as project:
+    async with AIProjectClient(endpoint=settings.project_endpoint, credential=credential,
+                               allow_preview=True) as project:
         async with project.voice_agents.realtime.connect(agent_name=AGENT_NAME,
                                                                agent_session_id=uuid4().hex) as connection:
             session = AgentSession(connection)
