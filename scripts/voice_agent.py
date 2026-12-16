@@ -19,6 +19,8 @@ from scripts.delivery import ROOT, DeliveryError, build
 ENGINE, VOICE = "gg-voice-engine", "gg-voice"  # VOICE is the default agent; each voice persona gets gg-voice-<id>
 PROTOCOL, PROTOCOL_VERSION = "voice_conversation_engine", "1.0.0"
 POLL_SECONDS, POLL_ATTEMPTS = 10, 90
+# A spoken persona line pauses between sentences; the end-of-speech silence must be longer so it stays one input.
+PERSONA_SILENCE_MS = 1000
 
 
 def internal_urls(foundation: dict) -> tuple[str, str]:
@@ -80,7 +82,7 @@ def engine_definition(image: str, composition, foundation: dict, client_id: str,
         environment_variables=environment)
 
 
-def voice_definition(engine_version: str, voice: str | None = None):
+def voice_definition(engine_version: str, voice: str | None = None, silence_ms: int = 500):
     from azure.ai.projects.models import (
         RealtimeAudioFormatsAudioPcm,
         VoiceAgentAudioConfig,
@@ -105,7 +107,7 @@ def voice_definition(engine_version: str, voice: str | None = None):
             input=VoiceAgentAudioInputConfig(
                 format=pcm,
                 turn_detection=VoiceAgentServerVadTurnDetection(
-                    threshold=0.5, prefix_padding_ms=300, silence_duration_ms=500),
+                    threshold=0.5, prefix_padding_ms=300, silence_duration_ms=silence_ms),
                 transcription=VoiceAgentInputTranscription(
                     model="azure-speech", language="en-US",
                     phrase_list=list(domain.vocabulary()["speech_custom_vocabulary"]))),
@@ -194,7 +196,8 @@ def publish(runner, inputs, composition, foundation: dict, register, *, project=
             simulation_id = variant["simulation_id"] if variant else None
             voice = variant["persona"].get("guide_voice") if variant else None
             name = agent_name(simulation_id)
-            voices[name] = publish_version(project, name, voice_definition(versions[simulation_id], voice))
+            voices[name] = publish_version(project, name, voice_definition(
+                versions[simulation_id], voice, PERSONA_SILENCE_MS if variant else 500))
         for name, version in voices.items():
             wait_active(project, name, version)
         return identity, presenter

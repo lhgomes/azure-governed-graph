@@ -22,6 +22,8 @@ def agent_name(simulation_id: str | None = None) -> str:
 CHUNK_BYTES = PCM_RATE // 5 * 2  # 200 ms of PCM16 mono
 TRAILING_SILENCE_SECONDS = 1.2
 SETTLE_SECONDS = 1.5
+# An input can be declined or interrupted by the next one, and then no answer ever comes; wait this long, then move on.
+PENDING_GRACE_SECONDS = 10.0
 CHUNK_PACING_SECONDS = 0.05
 
 
@@ -43,24 +45,46 @@ def _event(raw) -> Mapping:
 class AgentSession:
     def __init__(self, connection):
         self.connection = connection
+        self._events: asyncio.Queue = asyncio.Queue()
+        self._reader: asyncio.Task | None = None
+
+    async def _read(self) -> None:
+        """Keep reading while the caller is idle: an unread WebSocket is never answered to the agent's keep-alives."""
+        try:
+            while True:
+                self._events.put_nowait(await self.connection.recv())
+        except Exception as error:  # noqa: BLE001 - surfaced to the next listener as a connection failure
+            self._events.put_nowait(error)
+
+    async def close(self) -> None:
+        if self._reader is not None:
+            self._reader.cancel()
+            await asyncio.gather(self._reader, return_exceptions=True)
 
     async def listen(self, *, timeout: float, expect_inputs: int = 0) -> AgentReply:
         """Collect events until every transcribed input has been answered and the agent stays quiet."""
+        if self._reader is None:
+            self._reader = asyncio.create_task(self._read())
         reply = AgentReply()
         started = time.monotonic()
-        heard = answered = 0
+        heard = answered = open_responses = 0
+        audio: list[bytes] = []
+        words: list[str] = []
         deadline = started + timeout
         while True:
-            settled = answered > 0 and answered >= max(heard, expect_inputs)
-            wait = min(SETTLE_SECONDS, deadline - time.monotonic()) if settled else deadline - time.monotonic()
+            settled = answered > 0 and open_responses <= 0
+            quiet = SETTLE_SECONDS if answered >= max(heard, expect_inputs) else PENDING_GRACE_SECONDS
+            wait = min(quiet, deadline - time.monotonic()) if settled else deadline - time.monotonic()
             if wait <= 0:
                 raise VoiceError("the voice agent did not answer in time")
             try:
-                raw = await asyncio.wait_for(self.connection.recv(), wait)
+                raw = await asyncio.wait_for(self._events.get(), wait)
             except TimeoutError:
                 if settled:
                     break
                 raise VoiceError("the voice agent did not answer in time") from None
+            if isinstance(raw, BaseException):
+                raise VoiceError("the voice agent connection ended") from raw
             event = _event(raw)
             kind = event.get("type", "")
             if kind == "error":
@@ -71,15 +95,26 @@ class AgentSession:
                     heard += 1
                     reply.heard = (reply.heard + " " + text).strip()
             elif kind == "response.output_audio.delta":
-                reply._parts.append(base64.b64decode(event.get("delta", ""), validate=True))
+                audio.append(base64.b64decode(event.get("delta", ""), validate=True))
             elif kind == "response.output_audio_transcript.done":
-                reply.text = (reply.text + " " + str(event.get("transcript", "")).strip()).strip()
+                words.append(str(event.get("transcript", "")).strip())
             elif kind == "response.invocation.delta" and isinstance(event.get("delta"), Mapping):
                 reply.progress = dict(event["delta"])
+            elif kind == "response.created":
+                open_responses += 1
+                audio, words = [], []
             elif kind == "response.done":
+                open_responses -= 1
                 status = (event.get("response") or {}).get("status")
+                if status == "cancelled":
+                    # The next utterance interrupted it: what was cut off is neither played nor reported.
+                    audio, words = [], []
+                    continue
                 if status not in (None, "completed"):
                     raise VoiceError("the voice agent response did not complete")
+                reply._parts.extend(audio)
+                reply.text = " ".join(part for part in (reply.text, *words) if part)
+                audio, words = [], []
                 answered += 1
                 reply.responses += 1
         reply.pcm = b"".join(reply._parts)

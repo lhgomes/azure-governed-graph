@@ -42,14 +42,15 @@ class Connection:
         self.events, self.after_audio = self.events + self.after_audio, []
 
     async def recv(self):
-        if not self.events:
-            await asyncio.sleep(3600)
+        while not self.events:
+            await asyncio.sleep(0.005)
         return self.events.pop(0)
 
 
 @pytest.fixture(autouse=True)
 def fast(monkeypatch):
     monkeypatch.setattr(agent_session, "SETTLE_SECONDS", 0.01)
+    monkeypatch.setattr(agent_session, "PENDING_GRACE_SECONDS", 0.05)
     monkeypatch.setattr(agent_session, "CHUNK_PACING_SECONDS", 0)
 
 
@@ -304,3 +305,23 @@ def test_a_demo_persona_is_served_by_its_own_voice_agent_and_the_journey_is_audi
     complete = socket.sent[-1]
     assert complete["session_ended"] is True and complete["ended_by"] == "persona"
     assert complete["audit_written"] is True and complete["numeric_fidelity"] is True
+
+
+def test_an_interrupted_answer_is_dropped_and_an_input_that_never_gets_one_does_not_hang():
+    created = {"type": "response.created"}
+    cancelled = {"type": "response.done", "response": {"status": "cancelled"}}
+    connection = Connection(heard("Good afternoon."), heard("Explain my letter"), created, audio_delta(b"\x07\x00" * 10),
+                            {"type": "response.output_audio_transcript.done", "transcript": "cut off"}, cancelled,
+                            created, *spoken("The explanation."))
+    reply = asyncio.run(AgentSession(connection).say(PCM, timeout=2))
+    assert reply.text == "The explanation." and reply.pcm == PCM and reply.responses == 1
+    assert reply.heard == "Good afternoon. Explain my letter"
+
+
+def test_persona_voice_agents_wait_longer_for_the_end_of_speech_than_the_default():
+    from scripts import voice_agent
+
+    def silence(definition):
+        return definition.as_dict()["audio"]["input"]["turn_detection"]["silence_duration_ms"]
+    assert silence(voice_agent.voice_definition("1")) == 500
+    assert silence(voice_agent.voice_definition("1", silence_ms=voice_agent.PERSONA_SILENCE_MS)) == 1000

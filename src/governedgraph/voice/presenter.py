@@ -517,6 +517,7 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
         connection = await stack.enter_async_context(project.voice_agents.realtime.connect(
             agent_name=agent_name(simulation.simulation_id if simulation else None), agent_session_id=uuid4().hex))
         session = AgentSession(connection)
+        stack.push_async_callback(session.close)
         await deliver(await session.opening())
         if live is not None:
             async def thinking() -> None:
