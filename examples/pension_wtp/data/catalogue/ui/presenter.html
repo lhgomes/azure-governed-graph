@@ -69,7 +69,7 @@ textarea:focus{border-color:var(--blue)}
 <section aria-label="Your conversation">
 <div class="demo-toolbar" id="demo-controls" role="group" aria-label="Demo controls">
 <div class="setup-group channels" role="group" aria-labelledby="channels-title"><p class="group-title" id="channels-title">Talk to the guide</p>
-<button id="present" class="primary" disabled>Voice</button><button id="chat" disabled>Chat</button>
+<button id="present" class="primary" disabled>Voice</button><button id="agent" disabled>Voice agent</button><button id="chat" disabled>Chat</button>
 <div class="story-picker"><label for="language">Chat language</label><select id="language" disabled></select></div>
 <button id="speak" class="primary" disabled hidden>Speak</button><button id="finish" class="primary" disabled hidden>Send recording</button></div>
 <div class="setup-group sample" role="group" aria-labelledby="sample-title"><p class="group-title" id="sample-title">Or play a sample conversation</p>
@@ -296,7 +296,7 @@ async function setupAudio(){
 async function authorize(token){
   const response=await fetch("/demo/authorize",{method:"POST",headers:{Authorization:"Bearer "+token}});
   if(!response.ok)throw Error("Assigned presenter authorization rejected ("+response.status+")");
-  authenticated=true;$("simulation").disabled=false;$("simulate").disabled=false;$("present").disabled=false;$("chat").disabled=false;$("stop").disabled=false;
+  authenticated=true;$("simulation").disabled=false;$("simulate").disabled=false;$("present").disabled=false;$("agent").disabled=false;$("chat").disabled=false;$("stop").disabled=false;
   $("login").textContent="Signed in";$("login").disabled=true;$("login").className="text-button";
   status("Choose Voice, Chat or a story to play.");
 }
@@ -364,7 +364,7 @@ function startRecording(){
   };
   recording=true;recorder.start(1000);
 }
-async function connect(mode, handover=false){
+async function connect(mode, handover=false, serverMode=mode){
   if(socket&&socket.readyState!==WebSocket.CLOSED)throw Error("Finish the current conversation first");
   if(mode==="simulator"){
     const selected=config.simulations.find(item=>item.simulation_id===$("simulation").value);
@@ -382,12 +382,12 @@ async function connect(mode, handover=false){
   metadata({state:"Starting"});
   firstSamples=[];completeSamples=[];substantiveSamples=[];acknowledgementSamples=[];
   turnStartedAt=null;firstPlayed=false;substantivePlayed=false;
-  $("simulation").disabled=true;$("simulate").disabled=true;$("present").disabled=true;$("chat").disabled=true;$("stop").disabled=false;
+  $("simulation").disabled=true;$("simulate").disabled=true;$("present").disabled=true;$("agent").disabled=true;$("chat").disabled=true;$("stop").disabled=false;
   $("takeover").hidden=mode!=="simulator";$("takeover").disabled=mode!=="simulator";
   socket=new WebSocket(origin.replace("https:","wss:")+"/demo-stream");socket.binaryType="arraybuffer";
   socket.onopen=()=>{
     if(mode==="simulator")startRecording();
-    socket.send(JSON.stringify(mode==="simulator"?{mode,simulation_id:simulationId,contact_type:$("contact-type").value}:mode==="chat"?{mode,language:$("language").value}:{mode}));activity("thinking");status("Starting your conversation...");
+    socket.send(JSON.stringify(mode==="simulator"?{mode,simulation_id:simulationId,contact_type:$("contact-type").value}:mode==="chat"?{mode,language:$("language").value}:{mode:serverMode}));activity("thinking");status("Starting your conversation...");
   };
   socket.onmessage=async event=>{
     try{
@@ -513,12 +513,13 @@ async function connect(mode, handover=false){
     $("stop").disabled=!authenticated;$("speak").disabled=true;
     $("end-session").disabled=true;
     waitingForInput=false;$("chat-text").disabled=true;$("send").disabled=true;setFeedbackAvailability();
-    $("simulation").disabled=!authenticated;$("simulate").disabled=!authenticated;$("present").disabled=!authenticated;$("chat").disabled=!authenticated;
+    $("simulation").disabled=!authenticated;$("simulate").disabled=!authenticated;$("present").disabled=!authenticated;$("agent").disabled=!authenticated;$("chat").disabled=!authenticated;
     syncControls();
   };
 }
 $("simulate").onclick=()=>connect("simulator").catch(fail);
 $("present").onclick=()=>connect("presenter").catch(fail);
+$("agent").onclick=()=>connect("presenter",false,"agent").catch(fail);
 $("chat").onclick=()=>connect("chat").catch(fail);
 $("end-session").onclick=()=>{
   if(!waitingForInput||!socket||socket.readyState!==WebSocket.OPEN)return;

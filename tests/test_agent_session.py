@@ -1,0 +1,167 @@
+"""ILLUSTRATIVE - synthetic data. The demo's Foundry voice agent mode, against an in-memory realtime connection."""
+import asyncio
+import base64
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from governedgraph.common.contracts import ContractError
+from governedgraph.voice import agent_session, presenter
+from governedgraph.voice.agent_session import AgentSession
+from governedgraph.voice.voice_live_bridge import VoiceError
+
+PCM = b"\x01\x00" * 2400
+
+
+def audio_delta(data=PCM):
+    return {"type": "response.output_audio.delta", "delta": base64.b64encode(data).decode()}
+
+
+def spoken(text, *, progress=None):
+    events = [audio_delta(), {"type": "response.output_audio_transcript.done", "transcript": text}]
+    if progress is not None:
+        events.append({"type": "response.invocation.delta", "delta": progress})
+    return [*events, {"type": "response.done", "response": {"status": "completed"}}]
+
+
+def heard(text):
+    return {"type": "conversation.item.input_audio_transcription.completed", "transcript": text}
+
+
+class Connection:
+    """Events are delivered up front, or, with `after_audio`, only once the caller's audio arrives."""
+
+    def __init__(self, *events, after_audio=()):
+        self.events, self.appended, self.after_audio = list(events), [], list(after_audio)
+        self.input_audio_buffer = SimpleNamespace(append=self._append)
+
+    async def _append(self, *, audio):
+        self.appended.append(audio)
+        self.events, self.after_audio = self.events + self.after_audio, []
+
+    async def recv(self):
+        if not self.events:
+            await asyncio.sleep(3600)
+        return self.events.pop(0)
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch):
+    monkeypatch.setattr(agent_session, "SETTLE_SECONDS", 0.01)
+    monkeypatch.setattr(agent_session, "CHUNK_PACING_SECONDS", 0)
+
+
+def test_the_opening_is_the_engine_disclosure_and_nothing_is_composed_here():
+    reply = asyncio.run(AgentSession(Connection(*spoken("I am an AI guide."))).opening(timeout=2))
+    assert reply.text == "I am an AI guide." and reply.pcm == PCM and reply.progress is None and reply.responses == 1
+
+
+def test_a_caller_turn_collects_what_was_heard_the_reply_and_the_turn_evidence():
+    connection = Connection(heard("Explain my letter"), *spoken("Here is the explanation.", progress={"state": "explaining"}))
+    reply = asyncio.run(AgentSession(connection).say(PCM, timeout=2))
+    assert (reply.heard, reply.text, reply.progress) == ("Explain my letter", "Here is the explanation.", {"state": "explaining"})
+    sent = b"".join(connection.appended)
+    assert sent.startswith(PCM) and len(sent) > len(PCM) and not sent[len(PCM):].strip(b"\0")
+
+
+def test_two_utterances_from_one_turn_wait_for_both_answers_in_order():
+    connection = Connection(heard("Hello"), heard("Explain my letter"), *spoken("Hi."), *spoken("The explanation."))
+    reply = asyncio.run(AgentSession(connection).say(PCM, timeout=2))
+    assert reply.heard == "Hello Explain my letter" and reply.text == "Hi. The explanation." and reply.responses == 2
+    assert reply.pcm == PCM * 2
+
+
+@pytest.mark.parametrize("events", [
+    [{"type": "error", "error": {"message": "do not leak"}}],
+    [heard("x"), {"type": "response.done", "response": {"status": "failed"}}],
+    [],
+])
+def test_agent_failures_are_explicit_voice_errors_never_silent(events):
+    with pytest.raises(VoiceError):
+        asyncio.run(AgentSession(Connection(*events)).say(PCM, timeout=0.2))
+
+
+def test_agent_mode_starts_a_first_contact_with_no_script_or_selection():
+    assert presenter.SessionRequest.from_dict({"mode": "agent"}).mode == "agent"
+    for extra in ({"contact_type": "second_contact"}, {"script": {"opening": "x", "teach_back_answer": "y"}},
+                  {"simulation_id": "p1"}, {"language": "en"}):
+        with pytest.raises(ContractError):
+            presenter.SessionRequest.from_dict({"mode": "agent", **extra})
+
+
+def test_the_agent_name_matches_the_one_the_delivery_publishes():
+    from scripts import voice_agent
+
+    assert agent_session.AGENT_NAME == voice_agent.VOICE
+
+
+class Socket:
+    def __init__(self, *incoming):
+        self.sent, self.audio_ids, self.incoming = [], [], list(incoming)
+
+    async def send_json(self, body):
+        self.sent.append(body)
+        if body.get("kind") == "audio":
+            self.audio_ids.append(body["id"])
+
+    async def send_bytes(self, data):
+        self.sent.append(("bytes", len(data)))
+
+    async def receive_json(self):
+        return {"kind": "played", "id": self.audio_ids[-1]}
+
+    async def receive(self):
+        return self.incoming.pop(0)
+
+
+def test_the_demo_relays_the_microphone_to_the_agent_and_reports_the_audited_journey(monkeypatch):
+    connection = Connection(*spoken("Disclosure."), after_audio=[
+        heard("Explain my letter"),
+        *spoken("The explanation.", progress={"state": "resolved", "strategy": "S1", "suspended": [],
+                                              "journey_id": "J-1", "escalated": False})])
+    opened = []
+
+    class Realtime:
+        def connect(self, **kwargs):
+            opened.append(kwargs)
+            outer = connection
+
+            class Manager:
+                async def __aenter__(self):
+                    return outer
+
+                async def __aexit__(self, *exc):
+                    return False
+            return Manager()
+
+    class Project:
+        def __init__(self, **kwargs):
+            self.beta = SimpleNamespace(voice_agents=SimpleNamespace(realtime=Realtime()))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+    monkeypatch.setattr("azure.ai.projects.aio.AIProjectClient", Project)
+
+    def report(request):
+        rows = [{"journey_id": "J-1", "response_id": name, "numeric_fidelity_passed": True} for name in ("r1", "r2")]
+        return httpx.Response(200, json={"records": rows, "delivered_response_ids": ["r1", "r2"]})
+    socket = Socket({"type": "websocket.receive", "bytes": PCM},
+                    {"type": "websocket.receive", "text": json.dumps({"kind": "end", "request_id": "end-1"})})
+
+    async def run():
+        client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
+        await presenter.serve_agent(socket, object(), client, "MBR-1", "token")
+    asyncio.run(run())
+    assert opened[0]["agent_name"] == "gg-voice"
+    kinds = [item["kind"] for item in socket.sent if isinstance(item, dict)]
+    assert kinds.index("capture") < kinds.index("thinking") < kinds.index("progress") < kinds.index("complete")
+    members = [item for item in socket.sent if isinstance(item, dict) and item.get("role") == "member"]
+    assert members == [{"kind": "caption", "role": "member", "text": "Explain my letter"}]
+    complete = socket.sent[-1]
+    assert complete["journey_id"] == "J-1" and complete["audit_written"] is True and complete["numeric_fidelity"] is True
+    assert complete["state"] == "resolved" and complete["strategy"] == "S1"

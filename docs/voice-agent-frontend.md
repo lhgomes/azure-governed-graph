@@ -130,6 +130,16 @@ and the voice agent were created and the engine version reached `active`. What a
 engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
 targets. The delivery fails with a named step if any of these does not hold.
 
+### Trying it in the demo page
+
+The demo page has a **Voice agent** button next to Voice and Chat. It opens a session to `gg-voice` from the orchestrator,
+with the page's microphone and speaker in between: the opening is the engine's approved AI disclosure, each push-to-talk
+recording is relayed to the agent, and the agent's transcript, spoken answer and turn evidence (state, strategy, suspended
+strategies, arm, audit status, outcome offer) fill the same conversation and progress panels. The orchestrator's runtime identity
+already holds Foundry User on the account, so no new role is needed. The Voice button, the chat and the persona
+simulations keep their existing implementation, which does not go through the voice agent. In this mode "Talk to a person"
+asks you to say the request aloud, and answer feedback is not offered. All members are the default synthetic member.
+
 ## Gaps to raise with the Foundry product group
 
 Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn on 2026-12-15 unless marked unverified.

@@ -20,13 +20,14 @@ from fastapi import APIRouter, Header, HTTPException, Request, WebSocket, WebSoc
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from governedgraph.common import domain
-from governedgraph.common.config import DATA_DIR
+from governedgraph.common.config import DATA_DIR, settings
 from governedgraph.common.contracts import CONTACT_TYPES, RESPONSE_LANGUAGES, ContractError, OutcomeSubmission, _strict
 from governedgraph.voice.voice_demo import run_live_simulator, run_simulator
 from governedgraph.agents.live_persona import connect_live_persona
 from governedgraph.agents.persona_simulator import ScriptedPersona
 from governedgraph.agents.counsellor import DISCLOSURE, TEMPLATES
 from governedgraph.voice.access import COOKIE, enabled, verify
+from governedgraph.voice.agent_session import AGENT_NAME, AgentSession
 from governedgraph.voice.azure_voice import open_counsellor_speech as open_speech
 from governedgraph.voice.hosted import VoiceScriptRequest
 from governedgraph.voice.member_issuer_client import member_bearer
@@ -57,10 +58,10 @@ class SessionRequest:
             raise ContractError("unsupported contact type")
         if self.language is not None and (self.mode != "chat" or self.language not in RESPONSE_LANGUAGES):
             raise ContractError("unsupported language selection")
-        if self.mode not in ("presenter", "simulator", "benchmark", "chat"):
+        if self.mode not in ("presenter", "simulator", "benchmark", "chat", "agent"):
             raise ContractError("unknown voice mode")
-        if self.mode == "benchmark" and self.contact_type != "first_contact":
-            raise ContractError("benchmark contact type is fixed")
+        if self.mode in ("benchmark", "agent") and self.contact_type != "first_contact":
+            raise ContractError("this mode starts a first contact")
         if self.benchmark_model not in ("gpt-counsellor", "gpt-compact"):
             raise ContractError("unknown pinned voice candidate")
         if self.mode != "benchmark" and self.benchmark_model != "gpt-counsellor":
@@ -457,6 +458,64 @@ async def run_chat_turns(socket: WebSocket, bridge: VoiceBridge, audio: SocketAu
     return False
 
 
+async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient, member_ref: str, token: str) -> None:
+    """The member talks to the Foundry voice agent through the page; the server only relays audio and evidence."""
+    from azure.ai.projects.aio import AIProjectClient
+
+    audio = SocketAudio(socket)
+    progress: list[dict] = []
+    seconds: list[float] = []
+
+    async def deliver(reply) -> None:
+        if reply.progress is not None:
+            progress.append(reply.progress)
+            await socket.send_json({"kind": "progress", **reply.progress})
+        audio.caption = {"role": "counsellor", "text": reply.text, "final_sentence": True, "acknowledgement": False}
+        await audio.play(reply.pcm)
+
+    async with AIProjectClient(endpoint=settings.project_endpoint, credential=credential) as project:
+        async with project.beta.voice_agents.realtime.connect(agent_name=AGENT_NAME,
+                                                               agent_session_id=uuid4().hex) as connection:
+            session = AgentSession(connection)
+            await deliver(await session.opening())
+            for _ in range(8):
+                try:
+                    pcm = await audio.capture()
+                except SessionEnded:
+                    break
+                except OutcomeSelected:
+                    continue
+                except HandoverRequested:
+                    audio.handover_requested = False
+                    await socket.send_json({"kind": "caption", "role": "system",
+                                            "text": "Say \"I want a human advisor\" to reach a person."})
+                    continue
+                await socket.send_json({"kind": "thinking"})
+                reply = await session.say(pcm)
+                seconds.append(reply.seconds)
+                if reply.heard:
+                    await socket.send_json({"kind": "caption", "role": "member", "text": reply.heard})
+                await deliver(reply)
+                if reply.progress is not None and reply.progress.get("escalated"):
+                    break
+    last = progress[-1] if progress else {}
+    journey_id = last.get("journey_id", "")
+    audit = await _final_report(channel, member_ref, token, journey_id) if journey_id else None
+    rows = [row for row in audit.json()["records"] if row["journey_id"] == journey_id] if audit else []
+    await socket.send_json({
+        "kind": "complete", "journey_id": journey_id,
+        "metrics": {"turn_count": len(seconds), "turn_seconds": seconds,
+                    "measurement": "agent_end_of_input_to_complete_response_audio"},
+        "session_ended": False, "ended_by": "presenter", "state": last.get("state", ""),
+        "strategy": progress[0].get("strategy") if progress else None,
+        "suspended": progress[0].get("suspended", []) if progress else [],
+        "response_ids": [row["response_id"] for row in rows],
+        "audit_written": bool(rows) and len(rows) == len(progress) + 1
+        and all(row["response_id"] in audit.json()["delivered_response_ids"] for row in rows),
+        "numeric_fidelity": all(row["numeric_fidelity_passed"] for row in rows),
+    })
+
+
 async def serve(socket: WebSocket, claims: dict, *, request: SessionRequest | None = None,
                 channel_factory: Callable[[httpx.AsyncClient, Callable[[], str]], OrchestratorChannel] | None = None):
     from azure.identity.aio import ManagedIdentityCredential
@@ -476,6 +535,11 @@ async def serve(socket: WebSocket, claims: dict, *, request: SessionRequest | No
                                                  timeout=120, follow_redirects=False) as channel:
                         await serve_chat(socket, channel_factory(channel, lambda: token),
                                          contact_type=request.contact_type, language=request.language)
+                    return
+                if request.mode == "agent":
+                    async with httpx.AsyncClient(base_url=os.environ["GOVERNEDGRAPH_ORCHESTRATOR_URL"].rstrip("/") + "/",
+                                                 timeout=120, follow_redirects=False) as channel:
+                        await serve_agent(socket, credential, channel, member_ref, token)
                     return
                 if request.mode == "benchmark":
                     from governedgraph.voice.benchmark import run_benchmark
