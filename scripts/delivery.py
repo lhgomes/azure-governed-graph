@@ -197,6 +197,9 @@ class Composition:
                    raw["member_values_module"], env)
 
 
+# Regions that satisfy every service of the reference composition: Foundry voice-based agents with private VNet, the model
+# SKUs in infra/modules/ai.bicep, Container Apps, APIM, Search and Container Registry. Checked 2026-12-16.
+APPROVED_LOCATIONS = ("swedencentral", "germanywestcentral")
 MANAGED_SUBNETS = frozenset({"container-apps", "apim", "private-endpoints", "foundry-agents"})
 AGENT_SUBNET = "10.33.8.0/27"  # the delegated Foundry hosted-agent subnet in infra/modules/network.bicep
 
@@ -283,8 +286,9 @@ class Inputs:
             raise DeliveryError("operator_id must be a UUID string or omitted")
         if value.operator_id:
             UUID(value.operator_id)
-        if value.environment != "gg-dev" or value.location != "swedencentral":
-            raise DeliveryError("this approved delivery targets gg-dev in swedencentral only")
+        if value.environment != "gg-dev" or value.location not in APPROVED_LOCATIONS \
+                or value.search_location not in APPROVED_LOCATIONS:
+            raise DeliveryError("this approved delivery targets gg-dev in " + " or ".join(APPROVED_LOCATIONS) + " only")
         if not re.fullmatch(r"[A-Za-z0-9_().-]{1,89}[A-Za-z0-9_()-]", value.resource_group):
             raise DeliveryError("invalid resource group")
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value.on_call_email):

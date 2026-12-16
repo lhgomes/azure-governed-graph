@@ -128,5 +128,5 @@ Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn 
    transcripts, and ask for a redaction control.
 7. **Private connectivity.** Outbound virtual network injection must be chosen when the Foundry account is created, so an
    existing account cannot reach internal-only workloads and an existing deployment must be recreated. Ask for injection
-   on an existing account. Region availability of `voice_conversation_engine` in swedencentral is still unverified.
+   on an existing account. Sweden Central and Germany West Central both list voice-based agents and private VNet support.
 8. **Maturity.** The SDK classes are marked experimental and part of the feature is preview.

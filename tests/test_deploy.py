@@ -1847,3 +1847,14 @@ def test_retained_subnets_cannot_take_the_foundry_agent_subnet_or_its_name():
         with pytest.raises(delivery.DeliveryError):
             delivery.check_retained_subnets((item,))
     assert delivery.AGENT_SUBNET in (delivery.ROOT / "infra/modules/network.bicep").read_text()
+
+
+@pytest.mark.parametrize("location,accepted", [("swedencentral", True), ("germanywestcentral", True), ("westeurope", False),
+                                               ("eastus", False)])
+def test_delivery_regions_are_a_closed_reviewed_set(location, accepted):
+    raw = {**ENGINE_BASE, "location": location, "search_location": location}
+    if accepted:
+        assert delivery.Inputs.from_dict(raw).location == location
+    else:
+        with pytest.raises(delivery.DeliveryError, match="only"):
+            delivery.Inputs.from_dict(raw)
