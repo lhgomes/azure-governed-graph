@@ -14,7 +14,7 @@ CLI_CLIENT = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"
 
 
 def configure(environment: str, runtime: str, operator: str, origin: str, *,
-              deploy: bool = False, apply: bool = False, naming_seed: str = "") -> dict:
+              deploy: bool = False, apply: bool = False, naming_seed: str = "", engine: str = "") -> dict:
     suffix = "-" + UUID(naming_seed).hex if naming_seed else ""
     name = "GovernedGraph gg-dev Voice Demo" + suffix
     if not deploy:
@@ -31,6 +31,8 @@ def configure(environment: str, runtime: str, operator: str, origin: str, *,
         raise ValueError("presenter deployment is restricted to gg-dev")
     UUID(runtime)
     UUID(operator)
+    if engine:
+        UUID(engine)
     url = urlsplit(origin)
     if url.scheme != "https" or not url.hostname or url.netloc != url.hostname or url.path or url.query or url.fragment:
         raise ValueError("an exact HTTPS demo origin is required")
@@ -84,7 +86,7 @@ def configure(environment: str, runtime: str, operator: str, origin: str, *,
     principal = principals[0] if principals else graph("POST", "servicePrincipals", {"appId": client_id})
     resource = principal["id"]
     graph("PATCH", f"servicePrincipals/{resource}", {"appRoleAssignmentRequired": True, "accountEnabled": True})
-    expected = {(operator, presenter_id), (runtime, issuer_id)}
+    expected = {(operator, presenter_id), (runtime, issuer_id), *(((engine, issuer_id),) if engine else ())}
     grants = graph("GET", f"servicePrincipals/{resource}/appRoleAssignedTo")["value"]
     actual = {(row["principalId"], row["appRoleId"]) for row in grants}
     if actual - expected:
@@ -101,6 +103,7 @@ if __name__ == "__main__":
     parser.add_argument("--environment", default=os.getenv("AZURE_ENV_NAME", "gg-dev"))
     parser.add_argument("--runtime", default=os.getenv("STRATEGY_RUNTIME_PRINCIPAL_ID", ""))
     parser.add_argument("--operator", default=os.getenv("VOICE_DEMO_OPERATOR_ID", ""))
+    parser.add_argument("--engine", default=os.getenv("VOICE_ENGINE_PRINCIPAL_ID", ""))
     parser.add_argument("--origin", default=os.getenv("APIM_GATEWAY_URL", "").rstrip("/"))
     parser.add_argument("--deploy-voice-demo", action=argparse.BooleanOptionalAction,
                         default=os.getenv("DEPLOY_VOICE_DEMO") == "true")
@@ -110,7 +113,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         result = configure(args.environment, args.runtime, args.operator, args.origin,
-                           deploy=args.deploy_voice_demo, apply=args.apply, naming_seed=args.naming_seed)
+                           deploy=args.deploy_voice_demo, apply=args.apply, naming_seed=args.naming_seed,
+                           engine=args.engine)
         if args.azd_env and args.apply and result["enabled"]:
             subprocess.run(["azd", "env", "set", "VOICE_DEMO_CLIENT_ID", result["client_id"],
                             "--environment", args.environment], check=True)

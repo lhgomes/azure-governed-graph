@@ -29,6 +29,7 @@ from governedgraph.agents.counsellor import DISCLOSURE, TEMPLATES
 from governedgraph.voice.access import COOKIE, enabled, verify
 from governedgraph.voice.azure_voice import open_counsellor_speech as open_speech
 from governedgraph.voice.hosted import VoiceScriptRequest
+from governedgraph.voice.member_issuer_client import member_bearer
 from governedgraph.voice.simulations import load_simulations, select_simulation
 from governedgraph.voice.voice_live_bridge import (
     AudioFailure, OrchestratorChannel, PCM_RATE, PERSONA_VOICES, VoiceBridge, VoiceError, validate_pcm,
@@ -367,25 +368,6 @@ class CaptionedSpeech:
         else:
             for sentence in sentences:
                 yield sentence, await self.speech.synthesize(sentence)
-
-
-async def member_bearer(credential, client: httpx.AsyncClient, *, member_ref: str | None = None) -> str:
-    from azure.core.exceptions import AzureError
-
-    audience = os.environ["VOICE_DEMO_CLIENT_ID"]
-    try:
-        auth = await credential.get_token(f"api://{audience}/.default")
-    except AzureError as error:
-        log.error("voice_issuer_identity_failed", extra={"error_type": type(error).__name__})
-        raise VoiceError("internal issuer authorization unavailable") from error
-    result = await client.post(os.environ["VOICE_DEMO_ISSUER_URL"].rstrip("/") + "/issue",
-                               headers={"Authorization": "Bearer " + auth.token},
-                               json={"member_ref": member_ref} if member_ref is not None else None)
-    result.raise_for_status()
-    payload = result.json()
-    if set(payload) != {"token"} or not isinstance(payload["token"], str) or not payload["token"]:
-        raise VoiceError("invalid internal issuer response")
-    return payload["token"]
 
 
 async def _final_report(client: httpx.AsyncClient, member_ref: str, token: str, journey_id: str) -> httpx.Response:

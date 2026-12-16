@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -51,10 +51,14 @@ class EngineTransport(Protocol):
 
 @dataclass(frozen=True)
 class BoundMember:
-    """A verified member, bound by the authenticated channel host; the token never comes from the model."""
+    """A verified member, bound by the authenticated channel host; the token never comes from the model.
+
+    `refresh`, when given, renews the bearer and is awaited before every orchestrator call.
+    """
     token: Callable[[], str]
     accessibility_mode: str = "standard"
     language: str | None = None
+    refresh: Callable[[], Awaitable[None]] | None = None
 
 
 class MemberBinding(Protocol):
@@ -74,6 +78,7 @@ class UnboundMemberBinding:
 class _Session:
     transport: EngineTransport
     channel: OrchestratorChannel
+    refresh: Callable[[], Awaitable[None]] | None = None
     journey_id: str = ""
     disclosure: str = ""
     disclosure_id: str | None = None
@@ -106,14 +111,14 @@ class GovernedConversationEngine:
             return
         try:
             member = await self.binding.authenticate(caller)
-        except (httpx.HTTPError, OSError, TimeoutError):
+        except (VoiceError, httpx.HTTPError, OSError, TimeoutError):
             await transport.reject("member_binding_failed", retriable=True)
             return
         if member is None:
             log.error("voice_engine_member_unbound")
             await transport.reject("member_binding_unavailable", retriable=False)
             return
-        session = _Session(transport, OrchestratorChannel(self.client, member.token))
+        session = _Session(transport, OrchestratorChannel(self.client, member.token), member.refresh)
         try:
             started = await session.channel.start(member.accessibility_mode, channel="voice",
                                                   **({"language": member.language} if member.language else {}))
@@ -195,6 +200,7 @@ class GovernedConversationEngine:
 
     async def _turn(self, session: _Session, item_id: str, text: str) -> None:
         try:
+            await self._renew(session)
             reply = await session.channel.turn(session.journey_id, text, _stable_id("ve-", session.journey_id, item_id))
             if reply.journey_id not in (None, session.journey_id) or len(reply.text) > MAX_REPLY_CHARS:
                 raise ContractError("voice response journey or size mismatch")
@@ -208,6 +214,11 @@ class GovernedConversationEngine:
             log.error("voice_engine_turn_failed", extra={"journey_id": session.journey_id})
             await self._handover(session, item_id)
 
+    @staticmethod
+    async def _renew(session: _Session) -> None:
+        if session.refresh is not None:
+            await session.refresh()
+
     async def _handover(self, session: _Session, item_id: str) -> None:
         """B9: a failed turn must never leave the member without a human route."""
         if session.handed_over:
@@ -215,6 +226,7 @@ class GovernedConversationEngine:
             return
         session.handed_over = True
         try:
+            await self._renew(session)
             result = await session.channel.turn(session.journey_id, HANDOVER_UTTERANCE,
                                                 _stable_id("ve-handover-", session.journey_id))
             if not result.escalated or result.duplicate:

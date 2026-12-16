@@ -23,6 +23,12 @@ services:
     env:
       GOVERNEDGRAPH_ORCHESTRATOR_URL: ${GG_ORCHESTRATOR_URL}
       GOVERNEDGRAPH_DATA_DIR: /app/examples/pension_wtp/data
+      # gg-dev stand-in for the missing member identity provider. Remove all of these to fail closed.
+      AZURE_ENV_NAME: gg-dev
+      GOVERNEDGRAPH_VOICE_ENGINE_BINDING: dev-issuer
+      GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING: "true"
+      VOICE_DEMO_CLIENT_ID: ${VOICE_DEMO_CLIENT_ID}
+      VOICE_DEMO_ISSUER_URL: ${GG_VOICE_ISSUER_URL}
     protocols:
       - protocol: voice_conversation_engine
         version: 1.0.0

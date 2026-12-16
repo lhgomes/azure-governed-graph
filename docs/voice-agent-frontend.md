@@ -1,7 +1,8 @@
 # Foundry voice agent as the frontend
 
 Status: **implemented in code and unit-tested; not deployed and not evaluated live.** Nothing here has run against
-Foundry. It cannot serve members until the identity gap below is closed.
+Foundry. Members cannot be served in production until the identity gap below is closed; gg-dev uses the stand-in
+described under [Member binding](#member-binding).
 
 ## Design
 
@@ -49,6 +50,30 @@ The existing browser presenter and Voice Live speech path are unchanged.
 `MemberBinding.authenticate` must return a verified member bearer or `None`. The default returns `None`, so every
 session is rejected with `member_binding_unavailable`. This is deliberate: the engine never trusts a member claimed by
 the caller context.
+
+### gg-dev stand-in
+
+Until Foundry delivers a verified end-user identity (gap 1), [dev_member_binding.py](../src/governedgraph/voice/dev_member_binding.py)
+stands in for the missing member identity provider behind the same contract. It is dev-only and refuses to start unless
+`AZURE_ENV_NAME=gg-dev` and `GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING=true`.
+
+- It ignores the caller context and binds the single synthetic demo member, so a caller cannot choose a member.
+- The engine authenticates to the existing internal dev issuer with its own Entra identity (the hosted agent identity, through
+  the hosted-agent token service) and holds the 15-minute bearer only in memory, renewing it before expiry.
+- The issuer accepts a second application caller, set through `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID`. Both
+  must be set, and the presenter and issuer permissions stay separate.
+- It is selected by `GOVERNEDGRAPH_VOICE_ENGINE_BINDING=dev-issuer`; removing that setting fails closed again.
+
+Not automated, because the engine identity exists only after the agent is deployed. In the authorized delivery process,
+after `azd deploy` of [voice-agent/azure.yaml](../voice-agent/azure.yaml):
+
+1. Read the engine's agent identity principal and client IDs.
+2. Run `scripts/configure_voice_demo.py --engine <principal-id> --apply`, which assigns it only `VoiceDemo.Issue`.
+3. Set `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on the issuer container app (`ca-gg-voice-issuer`).
+4. Provide `GG_ORCHESTRATOR_URL`, `GG_VOICE_ISSUER_URL` and `VOICE_DEMO_CLIENT_ID` to the azd environment.
+
+The agent identity, the orchestrator and issuer being reachable from a hosted agent, and the Entra token service
+returning a token for the issuer audience are all unverified.
 
 ## Gaps to raise with the Foundry product group
 

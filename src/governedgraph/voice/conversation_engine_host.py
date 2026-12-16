@@ -44,6 +44,7 @@ from governedgraph.voice.conversation_engine import (
 )
 
 ORCHESTRATOR_URL_ENV = "GOVERNEDGRAPH_ORCHESTRATOR_URL"
+BINDING_ENV = "GOVERNEDGRAPH_VOICE_ENGINE_BINDING"
 
 
 
@@ -153,7 +154,19 @@ def main() -> None:
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO").upper())
     client = httpx.AsyncClient(base_url=os.environ[ORCHESTRATOR_URL_ENV].rstrip("/") + "/",
                                timeout=120, follow_redirects=False)
-    create_app(client).run()
+    create_app(client, _binding()).run()
+
+
+def _binding() -> MemberBinding | None:
+    """The gg-dev stand-in is selected explicitly; otherwise every session is rejected (fail closed)."""
+    if os.getenv(BINDING_ENV) != "dev-issuer":
+        return None
+    from azure.identity.aio import DefaultAzureCredential
+
+    from governedgraph.voice.dev_member_binding import DevIssuerMemberBinding
+
+    return DevIssuerMemberBinding(DefaultAzureCredential(),
+                                  httpx.AsyncClient(timeout=30, follow_redirects=False))
 
 
 if __name__ == "__main__":

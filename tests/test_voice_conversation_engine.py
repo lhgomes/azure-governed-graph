@@ -208,3 +208,74 @@ def test_engine_rejects_an_unknown_protocol_version():
         await GovernedConversationEngine(client, Binding()).start(transport, "2.0", None)
         assert transport.events == [("reject", "protocol_mismatch", False)]
     asyncio.run(run())
+
+
+def _dev_environment(monkeypatch, enabled="true"):
+    from governedgraph.common.config import settings
+
+    monkeypatch.setattr(settings.__class__, "environment_name", property(lambda _: "gg-dev"))
+    monkeypatch.setenv("GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING", enabled)
+
+
+def _synthetic_token(expires_at):
+    import jwt
+
+    return jwt.encode({"exp": expires_at}, "unused-test-key-of-sufficient-length-0123456789", algorithm="HS256")
+
+
+def test_b7_dev_binding_is_restricted_to_an_enabled_gg_dev(monkeypatch):
+    import pytest
+
+    from governedgraph.common.config import settings
+    from governedgraph.voice.dev_member_binding import DevIssuerMemberBinding
+
+    monkeypatch.setattr(settings.__class__, "environment_name", property(lambda _: "production"))
+    monkeypatch.setenv("GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING", "true")
+    with pytest.raises(PermissionError):
+        DevIssuerMemberBinding(object(), httpx.AsyncClient())
+    _dev_environment(monkeypatch, "false")
+    with pytest.raises(PermissionError):
+        DevIssuerMemberBinding(object(), httpx.AsyncClient())
+
+
+def test_b7_dev_binding_ignores_the_caller_and_renews_the_bearer_before_it_expires(monkeypatch):
+    from governedgraph.voice import dev_member_binding
+
+    _dev_environment(monkeypatch)
+    now = [1000.0]
+    issued = []
+
+    async def bearer(credential, client, **kwargs):
+        assert kwargs == {}
+        issued.append(_synthetic_token(int(now[0]) + 900))
+        return issued[-1]
+
+    monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
+
+    async def run():
+        binding = dev_member_binding.DevIssuerMemberBinding(object(), httpx.AsyncClient(), clock=lambda: now[0])
+        member = await binding.authenticate({"member_ref": "MBR-claimed-by-caller"})
+        first = member.token()
+        await member.refresh()
+        assert member.token() == first and len(issued) == 1
+        now[0] += 800
+        await member.refresh()
+        assert len(issued) == 2 and member.token() == issued[1] != first
+    asyncio.run(run())
+
+
+def test_engine_renews_the_member_bearer_before_each_orchestrator_call():
+    async def run():
+        renewals = []
+
+        class Renewing:
+            async def authenticate(self, caller):
+                async def refresh():
+                    renewals.append(1)
+                return BoundMember(lambda: "member-token", refresh=refresh)
+
+        engine, transport, _ = await session(binding=Renewing())
+        await engine.message(transport, "i1", "Explain my letter")
+        await engine.idle(transport)
+        assert len(renewals) == 1
+    asyncio.run(run())

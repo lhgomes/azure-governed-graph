@@ -416,3 +416,20 @@ def test_b9_channel_start_still_rejects_unapproved_or_incomplete_disclosure(text
 
     with pytest.raises(ContractError):
         JourneyStart.from_dict({"journey_id": "J-synthetic-start", "text": text, "state": "disclosed"})
+
+
+def test_engine_identity_can_invoke_issuer_only_when_configured_and_never_as_presenter(presenter_auth, monkeypatch):
+    engine, engine_client = str(uuid4()), str(uuid4())
+    token = presenter_auth(application=True, oid=engine, azp=engine_client)
+    with pytest.raises(HTTPException) as error:
+        access.verify(token, application=True)
+    assert error.value.status_code == 403
+    monkeypatch.setenv("VOICE_ENGINE_PRINCIPAL_ID", engine)
+    with pytest.raises(HTTPException):
+        access.verify(token, application=True)
+    monkeypatch.setenv("VOICE_ENGINE_CLIENT_ID", engine_client)
+    assert access.verify(token, application=True)["oid"] == engine
+    with pytest.raises(HTTPException):
+        access.verify(token)
+    with pytest.raises(HTTPException):
+        access.verify(presenter_auth(application=True, oid=engine, azp="other-client"), application=True)
