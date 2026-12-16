@@ -1772,49 +1772,39 @@ def test_deploy_picks_the_code_only_path_unless_forced_full_or_new(private_deliv
 
 
 ENGINE_PRINCIPAL, ENGINE_CLIENT = "00000000-0000-0000-0000-0000000000e1", "00000000-0000-0000-0000-0000000000e2"
-
-
 ENGINE_BASE = {
     "subscription": "00000000-0000-0000-0000-000000000001", "naming_seed": "00000000-0000-0000-0000-000000000002",
     "operator_id": "00000000-0000-0000-0000-000000000003", "on_call_email": "synthetic@example.invalid",
     "composition": "examples/pension_wtp/deployment.json", "resource_group": "rg-gg-dev-synthetic"}
 
 
-def test_standard_delivery_names_no_voice_engine_and_leaves_the_fingerprint_unchanged():
+def test_standard_delivery_does_not_ask_for_the_voice_agent_or_change_the_fingerprint():
     inputs = delivery.Inputs.from_dict(ENGINE_BASE)
-    assert delivery.voice_engine_registration(inputs) == {}
+    assert delivery.voice_agent_parameters(inputs) == {} and delivery.voice_engine_registration(None) == {}
     fingerprint = redeploy.fingerprint(COMPOSITION, inputs, root=COMPOSITION.data_directory.parents[2])
-    assert not [key for key in fingerprint["inputs"] if key.startswith("voice_engine")]
+    assert "voice_agent" not in fingerprint["inputs"]
+    opted_in = delivery.Inputs.from_dict({**ENGINE_BASE, "voice_agent": True})
+    assert delivery.voice_agent_parameters(opted_in) == {"deployVoiceAgent": True}
+    assert redeploy.fingerprint(COMPOSITION, opted_in, root=COMPOSITION.data_directory.parents[2])["inputs"][
+        "voice_agent"] is True
 
 
-@pytest.mark.parametrize("extra,message", [
-    ({"voice_engine_principal_id": ENGINE_PRINCIPAL}, "both be UUID strings"),
-    ({"voice_engine_client_id": ENGINE_CLIENT}, "both be UUID strings"),
-    ({"voice_engine_principal_id": "not-a-uuid", "voice_engine_client_id": ENGINE_CLIENT}, "badly formed"),
-    ({"voice_engine_principal_id": ENGINE_PRINCIPAL, "voice_engine_client_id": ENGINE_CLIENT,
-      "voice_demo": False}, "requires voice_demo")])
-def test_voice_engine_identity_is_both_ids_or_neither_and_needs_the_voice_demo(extra, message):
-    with pytest.raises((delivery.DeliveryError, ValueError), match=message):
+@pytest.mark.parametrize("extra", [{"voice_agent": "yes"}, {"voice_agent": True, "voice_demo": False}])
+def test_voice_agent_is_a_boolean_that_needs_the_voice_demo(extra):
+    with pytest.raises(delivery.DeliveryError, match="voice_agent"):
         delivery.Inputs.from_dict({**ENGINE_BASE, **extra})
 
 
-def test_supplied_voice_engine_identity_is_registered_and_covered_by_the_fingerprint():
-    inputs = delivery.Inputs.from_dict({**ENGINE_BASE, "voice_engine_principal_id": ENGINE_PRINCIPAL,
-                                        "voice_engine_client_id": ENGINE_CLIENT})
-    assert delivery.voice_engine_registration(inputs) == {
-        "voiceEnginePrincipalId": ENGINE_PRINCIPAL, "voiceEngineClientId": ENGINE_CLIENT}
-    fingerprint = redeploy.fingerprint(COMPOSITION, inputs, root=COMPOSITION.data_directory.parents[2])
-    assert fingerprint["inputs"]["voice_engine_principal_id"] == ENGINE_PRINCIPAL
-
-
 @pytest.mark.parametrize("supplied", [True, False])
-def test_entra_bootstrap_registers_the_voice_engine_only_when_supplied(monkeypatch, supplied):
+def test_entra_bootstrap_publishes_the_voice_agent_only_when_opted_in(monkeypatch, supplied):
     from types import SimpleNamespace
 
     from governedgraph.strategy_service import provision_auth
-    from scripts import configure_admin_console, configure_contact_centre, configure_strategy_recovery, configure_voice_demo
+    from scripts import (
+        configure_admin_console, configure_contact_centre, configure_strategy_recovery, configure_voice_demo, voice_agent,
+    )
     monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", "selected-subscription")
-    seen = {}
+    registrations = []
     monkeypatch.setattr(provision_auth, "configure", lambda *args, **kwargs: "exact-api")
     monkeypatch.setattr(configure_strategy_recovery, "configure", lambda *args, **kwargs: None)
     monkeypatch.setattr(configure_contact_centre, "configure",
@@ -1823,24 +1813,38 @@ def test_entra_bootstrap_registers_the_voice_engine_only_when_supplied(monkeypat
         "client_id": "admin", "reader_group_id": "reader", "operator_group_id": "operator", "owner_group_id": "owner"})
     monkeypatch.setattr(configure_admin_console, "signed_in_user", lambda: "synthetic-owner")
     monkeypatch.setattr(configure_voice_demo, "configure",
-                        lambda *args, **kwargs: seen.update(kwargs) or {"client_id": "voice"})
+                        lambda *args, **kwargs: registrations.append(kwargs.get("engine")) or {"client_id": "voice"})
+
+    def publish(runner, inputs, composition, foundation, register):
+        register("")
+        presenter = register(ENGINE_PRINCIPAL)
+        return {"principal_id": ENGINE_PRINCIPAL, "client_id": ENGINE_CLIENT}, presenter
+    monkeypatch.setattr(voice_agent, "publish", publish)
     inputs = SimpleNamespace(subscription="selected-subscription", operator_id="approved-operator", environment="gg-dev",
-                             naming_seed="synthetic", voice_demo=True,
-                             **({"voice_engine_principal_id": ENGINE_PRINCIPAL, "voice_engine_client_id": ENGINE_CLIENT}
-                                if supplied else {}))
+                             naming_seed="synthetic", voice_demo=True, **({"voice_agent": True} if supplied else {}))
     security = {key: "synthetic" for key in ("pipelinePrincipalId", "fairnessPrincipalId",
                                            "runtimePrincipalId", "adminPrincipalId")}
     result = bootstrap.entra(inputs, {"security": security, "gateway": {"gatewayUrl": "https://synthetic.invalid"}})
-    assert seen.get("engine") == (ENGINE_PRINCIPAL if supplied else None)
+    assert registrations == ([None, ENGINE_PRINCIPAL] if supplied else [None])
     assert result.get("voiceEnginePrincipalId") == (ENGINE_PRINCIPAL if supplied else None)
     assert result.get("voiceEngineClientId") == (ENGINE_CLIENT if supplied else None)
+    assert result["voiceDemoClientId"] == "voice"
 
 
-def test_voice_engine_identity_reaches_only_the_dev_issuer_and_only_when_supplied():
+def test_voice_agent_infrastructure_is_opt_in_dedicated_and_creation_time_only():
+    main = (delivery.ROOT / "infra/main.bicep").read_text()
+    assert "param deployVoiceAgent bool = false" in main
+    assert "module voiceEngineRegistry 'modules/voice-engine-registry.bicep' = if (deployVoiceAgent)" in main
+    assert "voiceEngine: deployVoiceAgent ?" in main
+    ai = (delivery.ROOT / "infra/modules/ai.bicep").read_text()
+    assert "networkInjections: empty(agentSubnetId) ? null :" in ai and "useMicrosoftManagedNetwork: false" in ai
+    network = (delivery.ROOT / "infra/modules/network.bicep").read_text()
+    assert "deployVoiceAgent ? [" in network and "Microsoft.App/environments" in network
+    assert "[0].id" in network and "subnets[3].id : ''" in network
+    registry = (delivery.ROOT / "infra/modules/voice-engine-registry.bicep").read_text()
+    assert registry.count("roleAssignments@") == 1 and "scope: registry" in registry
+    assert "principalId: projectPrincipalId" in registry
     module = (delivery.ROOT / "infra/modules/voice-demo.bicep").read_text()
-    assert "param voiceEnginePrincipalId string = ''" in module
-    assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module
-    assert module.count("VOICE_ENGINE_PRINCIPAL_ID") == 1 and "roleAssignments" not in module
-    assert "voiceEnginePrincipalId: voiceEnginePrincipalId" in (delivery.ROOT / "infra/workloads.bicep").read_text()
-    sample = (delivery.ROOT / "examples/pension_wtp/infra/workloads.bicep").read_text()
-    assert "configuration.?voiceEnginePrincipalId ?? ''" in sample
+    assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module and "roleAssignments" not in module
+    assert "configuration.?voiceEnginePrincipalId ?? ''" in (
+        delivery.ROOT / "examples/pension_wtp/infra/workloads.bicep").read_text()

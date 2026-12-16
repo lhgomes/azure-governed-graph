@@ -7,8 +7,7 @@ import os
 import re
 import time
 
-from scripts.delivery import (AGENT_NAMES, AGENT_ROLES, DeliveryError, provision, public_result, run_job,
-                              voice_engine_registration)
+from scripts.delivery import AGENT_NAMES, AGENT_ROLES, DeliveryError, provision, public_result, run_job, voice_engine_registration
 
 
 def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -75,7 +74,7 @@ def publish_agents(inputs, endpoint: str) -> dict:
     return published
 
 
-def entra(inputs, foundation: dict) -> dict:
+def entra(inputs, foundation: dict, runner=None, composition=None) -> dict:
     if os.environ.get("AZURE_SUBSCRIPTION_ID") != inputs.subscription:
         raise DeliveryError("Entra bootstrap requires the selected delivery subscription in AZURE_SUBSCRIPTION_ID")
     from governedgraph.strategy_service.provision_auth import configure as strategy
@@ -96,11 +95,20 @@ def entra(inputs, foundation: dict) -> dict:
     contact_app = contact(inputs.environment, security["runtimePrincipalId"], apply=True, naming_seed=inputs.naming_seed)
     console = admin(inputs.environment, foundation["gateway"]["gatewayUrl"], inputs.operator_id,
                     apply=True, naming_seed=inputs.naming_seed, owner_member=signed_in_user())
-    engine = voice_engine_registration(inputs)
-    presenter = voice(inputs.environment, security["runtimePrincipalId"], inputs.operator_id,
-                      foundation["gateway"]["gatewayUrl"], deploy=inputs.voice_demo, apply=True,
-                      naming_seed=inputs.naming_seed,
-                      **({"engine": engine["voiceEnginePrincipalId"]} if engine else {}))
+
+    def register(engine_principal: str = "") -> dict:
+        return voice(inputs.environment, security["runtimePrincipalId"], inputs.operator_id,
+                     foundation["gateway"]["gatewayUrl"], deploy=inputs.voice_demo, apply=True,
+                     naming_seed=inputs.naming_seed, **({"engine": engine_principal} if engine_principal else {}))
+
+    engine = {}
+    if getattr(inputs, "voice_agent", False):
+        from scripts.voice_agent import publish
+
+        identity, presenter = publish(runner, inputs, composition, foundation, register)
+        engine = voice_engine_registration(identity)
+    else:
+        presenter = register()
     return {**engine, "strategyApiClientId": client, "strategyRecoveryOperatorId": inputs.operator_id,
             "contactCentreApiClientId": contact_app["client_id"], "contactCentreAudience": contact_app["audience"],
             "adminClientId": console["client_id"], "adminReaderGroupId": console["reader_group_id"],
@@ -109,11 +117,11 @@ def entra(inputs, foundation: dict) -> dict:
             "voiceDemoClientId": presenter.get("client_id", ""), "voiceDemoOperatorId": inputs.operator_id}
 
 
-def register_identities(inputs, foundation: dict) -> dict:
+def register_identities(inputs, foundation: dict, runner=None, composition=None) -> dict:
     from governedgraph.strategy_service.provision_auth import GraphError
 
     try:
-        return entra(inputs, foundation)
+        return entra(inputs, foundation, runner, composition)
     except GraphError as error:
         guidance = ""
         if "AADSTS53003" in error.detail:

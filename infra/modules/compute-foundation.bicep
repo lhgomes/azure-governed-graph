@@ -47,3 +47,4 @@ module privateIngress 'container-apps-ingress.bicep' = {
 output registryName string = acr.name
 output registryLoginServer string = acr.properties.loginServer
 output environmentId string = cae.id
+output environmentDefaultDomain string = cae.properties.defaultDomain

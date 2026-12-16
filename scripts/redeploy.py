@@ -44,7 +44,7 @@ def fingerprint(composition, inputs, *, root: Path) -> dict:
         "bicep": digest_files([*root.glob("infra/**/*.bicep"), *root.glob("examples/*/infra/*.bicep")], root),
         "provisioning": digest_files([path for pattern in PROVISIONING for path in root.glob(pattern)], root),
         "inputs": {key: value for key, value in asdict(inputs).items()
-                   if key != "operator_id" and (value or not key.startswith("voice_engine_"))},
+                   if key != "operator_id" and (value or key != "voice_agent")},
         "data_sha256": source_digest([composition.data_directory, composition.release_approval], {}),
         "definitions": {role: provision(None, apply=False, role=role,
                                         agent_name=AGENT_NAMES.get(role))["definition_sha256"]

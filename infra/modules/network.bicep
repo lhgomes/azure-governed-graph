@@ -4,6 +4,8 @@ param token string
 // Subnets created outside this template that must survive redeployment: the vnet declares its subnets inline, so
 // ARM deletes any subnet that is not listed. Empty for a standard or net-new deployment.
 param retainedSubnets array = []
+@description('Adds the delegated subnet that Foundry hosted agents use to reach private workloads; opt-in.')
+param deployVoiceAgent bool = false
 resource apimNsg 'Microsoft.Network/networkSecurityGroups@2024-05-01' = {
   name: 'nsg-gg-apim-${token}'
   location: location
@@ -60,7 +62,17 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
           privateEndpointNetworkPolicies: 'Disabled'
         }
       }
-    ], map(retainedSubnets, subnet => {
+    ], deployVoiceAgent ? [
+      {
+        name: 'foundry-agents'
+        properties: {
+          addressPrefix: '10.33.8.0/27'
+          delegations: [
+            { name: 'foundry-agents', properties: { serviceName: 'Microsoft.App/environments' } }
+          ]
+        }
+      }
+    ] : [], map(retainedSubnets, subnet => {
       name: subnet.name
       properties: {
         addressPrefix: subnet.addressPrefix
@@ -75,3 +87,4 @@ output virtualNetworkId string = vnet.id
 output infrastructureSubnetId string = vnet.properties.subnets[0].id
 output apimSubnetId string = vnet.properties.subnets[1].id
 output privateEndpointSubnetId string = vnet.properties.subnets[2].id
+output agentSubnetId string = deployVoiceAgent ? vnet.properties.subnets[3].id : ''

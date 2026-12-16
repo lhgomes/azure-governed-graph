@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from scripts.delivery import (ROOT, Composition, DeliveryError, Runner, build, build_together, environment_values, provision,
-                              run_job, run_together, save_json)
+                              run_job, run_together, save_json, voice_agent_parameters)
 from scripts import redeploy
 from scripts.azd_env import EnvError, derived, load
 from scripts.deployment_target import new_target, read_inputs, same_scope, select_target
@@ -106,7 +106,7 @@ def deploy(runner, inputs, composition, *, catalogue_upgrade: bool = False) -> d
             "decisionDeployment": inputs.decision_deployment,
             "publisherEmail": inputs.on_call_email, "deployDevIssuer": True,
             "deploySyntheticContactCentre": True, "deployAdminConsole": True,
-            "deployVoicePersona": inputs.voice_demo}
+            "deployVoicePersona": inputs.voice_demo, **voice_agent_parameters(inputs)}
     print("Deploying foundation...", flush=True)
     stage(runner, "foundation")
     foundation = provision(runner, inputs, "infra/main.bicep", {**base, "retainedSubnets": inputs.subnet_parameters()})["foundation"]
@@ -139,7 +139,7 @@ def deploy(runner, inputs, composition, *, catalogue_upgrade: bool = False) -> d
     # Only the content job waits for bootstrap.bicep and the Search link; the initial priors need neither, and
     # the workloads below need every result.
     first = run_together({
-        "identities": lambda: register_identities(inputs, foundation),
+        "identities": lambda: register_identities(inputs, foundation, runner, composition),
         "agents": lambda: publish_agents(inputs, foundation["ai"]["projectEndpoint"]),
         "priors": lambda: None if catalogue_upgrade else initial_priors(runner, inputs, composition, foundation, images),
         "jobs": jobs})

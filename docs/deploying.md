@@ -552,9 +552,9 @@ private ignored configuration, never source control. Reusing an existing target
 preserves its seed, group and subscription; accidental scope changes are refused.
 `voice_demo: false` disables the presenter, synthetic capture and console trace
 lookup together. The console still uses its own reviewed sign-in.
-`voice_engine_principal_id` and `voice_engine_client_id` are optional and used only together: they name the Foundry
-agent identity of the gg-dev voice engine ([details](voice-agent-frontend.md#member-binding)), assign it only the issuer
-caller role and let the issuer accept it. Omit both for a standard delivery.
+`voice_agent: true` is optional and opt-in (it needs `voice_demo`): it also publishes the Foundry voice agent and its
+governed conversation engine in the same run ([details](voice-agent-frontend.md#one-delivery-run)). It creates the Foundry
+account with network injection, which cannot be added later, so use it with `--new`.
 
 The extension manifest contains only its name, synthetic watermark, approved
 data directory, release-approval file, overlay Dockerfile, workload Bicep

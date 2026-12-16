@@ -41,7 +41,8 @@ AgentServer SDK is installed and validates every frame against the SDK wire code
 | [conversation_engine_host.py](../src/governedgraph/voice/conversation_engine_host.py) | Adapter to the AgentServer SDK. |
 | [requirements-voice-engine.txt](../requirements-voice-engine.txt) | SDK pins, kept out of every other image. |
 | [Dockerfile.voice-engine](../Dockerfile.voice-engine), [sample layer](../examples/pension_wtp/Dockerfile.voice-engine) | Framework image and domain layer. |
-| [voice-agent/azure.yaml](../voice-agent/azure.yaml) | Engine and voice agent declarations; the engine uses a prebuilt image. |
+| [voice_agent.py](../scripts/voice_agent.py) | Delivery: image, hosted engine, identity and voice agent publication. |
+| [voice-engine-registry.bicep](../infra/modules/voice-engine-registry.bicep) | Dedicated registry and its single pull assignment. |
 
 The existing browser presenter and Voice Live speech path are unchanged.
 
@@ -64,28 +65,29 @@ stands in for the missing member identity provider behind the same contract. It 
   must be set, and the presenter and issuer permissions stay separate.
 - It is selected by `GOVERNEDGRAPH_VOICE_ENGINE_BINDING=dev-issuer`; removing that setting fails closed again.
 
-The engine identity is delivered through the normal delivery process, as two optional private inputs. The identity exists
-only once the agent is deployed, so this is a second delivery run:
+### One delivery run
 
-1. Deploy [voice-agent/azure.yaml](../voice-agent/azure.yaml) and read the engine's agent identity principal and client IDs.
-2. Add `voice_engine_principal_id` and `voice_engine_client_id` (both, UUIDs, and `voice_demo` enabled) to the private
-   delivery inputs and rerun the delivery. Bootstrap assigns the principal only `VoiceDemo.Issue` on the presenter
-   registration, and Bicep sets `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on `ca-gg-voice-issuer`.
-   No role is granted on any Azure resource, and the change is a full delivery rather than a code-only one.
-3. Provide `GG_ORCHESTRATOR_URL`, `GG_VOICE_ISSUER_URL` and `VOICE_DEMO_CLIENT_ID` to the azd environment of the voice agent.
+`voice_agent: true` in the private delivery inputs (it needs `voice_demo`) makes one run do everything, with no manual step:
 
-Leaving both inputs out changes nothing: the fingerprint, parameters, issuer environment and Entra assignments of a
-standard or net-new delivery are identical. Removing them after use makes the next run refuse, because bootstrap does not
-delete an assignment it finds ("do not widen or delete it"); remove the role assignment deliberately instead.
+1. **Foundation.** `deployVoiceAgent` adds a delegated `foundry-agents` subnet (/27), creates the Foundry account with
+   `networkInjections` on it, and creates a dedicated registry `crve<token>` whose only role assignment is `AcrPull` for the
+   project's identity. The shared registry is never opened to Foundry.
+2. **Images.** The engine image is built into that dedicated registry (framework layer, then the extension layer).
+3. **Identities.** Bootstrap registers the presenter, publishes the hosted engine `gg-voice-engine` (protocol
+   `voice_conversation_engine` 1.0.0) with the internal orchestrator and issuer URLs, waits until it is active, reads its
+   `instance_identity`, registers that principal for the issuer role, and publishes the voice agent `gg-voice`, pinned to
+   that engine version, with `store: false`. A rerun reuses identical versions and registers again only if the identity changed.
+4. **Workloads.** Bicep sets `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on `ca-gg-voice-issuer`.
 
-**Blocker found on 2026-12-16: a Foundry hosted agent cannot reach this deployment's internal endpoints.** Hosted agents
-reach private resources only when the Foundry account was created with virtual network injection, which cannot be added to
-an existing account (see [Configure virtual networks](https://learn.microsoft.com/azure/foundry/agents/how-to/virtual-networks)).
-This account has none, while the Container Apps environment is internal, the orchestrator and the dev issuer have internal
-ingress, and the vault has public access disabled. The engine can reach only the public APIM gateway, whose `/journey`
-routes accept a member bearer but expose no issuer. Until that is resolved, the engine cannot start a journey in gg-dev.
-The two delivery inputs above are therefore not yet usable; replacing them with a single-run step that creates the engine
-agent and reads `instance_identity` waits on that decision.
+Network injection can only be chosen when a Foundry account is created, so use `voice_agent` with a new target
+(`--new`). Without the input, a standard delivery sends the same parameters, issuer environment and Entra assignments, and
+keeps the same fingerprint. The agent's Entra identity gets no role on any Azure resource.
+
+**Unverified, because nothing has been deployed:** that injection alone, without the standard setup's bring-your-own Storage,
+Search and Cosmos DB, is enough for hosted agents; that `azure-ai-projects` 2.9.0 (the repo pin; the voice-agent article asks
+for 2.11.0 or later) serializes these definitions as the service expects; that the service accepts the engine protocol string;
+that the engine reaches the internal workloads through the private endpoint's DNS zone; that the agent identity's tokens
+carry the client ID in `azp`; that the deploying identity may join the agent subnet; and the 10.33.8.0/27 range being free.
 
 ## Gaps to raise with the Foundry product group
 
@@ -107,8 +109,7 @@ Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn 
    (1 s target) has no supported equivalent; `interim_response` is documented for model-backed agents only.
 6. **Content-free tracing and storage (unverified).** Confirm that `store: false` and voice-pipeline tracing capture no
    transcripts, and ask for a redaction control.
-7. **Private connectivity (blocking for this deployment).** Outbound virtual network injection must be chosen when the
-   Foundry account is created, so an existing account cannot reach internal-only workloads. Ask for injection on an
-   existing account, or a supported private path from a hosted agent to APIM or Container Apps. Region availability of
-   `voice_conversation_engine` in swedencentral is still unverified.
+7. **Private connectivity.** Outbound virtual network injection must be chosen when the Foundry account is created, so an
+   existing account cannot reach internal-only workloads and an existing deployment must be recreated. Ask for injection
+   on an existing account. Region availability of `voice_conversation_engine` in swedencentral is still unverified.
 8. **Maturity.** The SDK classes are marked experimental and part of the feature is preview.

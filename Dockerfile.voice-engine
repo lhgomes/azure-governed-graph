@@ -1,4 +1,4 @@
-FROM python:3.14-slim AS runtime
+FROM python:3.14-slim AS voice-engine
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
 RUN useradd -r -u 10001 app
