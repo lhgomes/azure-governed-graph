@@ -1,9 +1,10 @@
 -r requirements.txt
 # P1 Azure Public application runtime. Version pins must be reviewed before upgrade.
+# 2.12.0 verified against Learn for hosted voice agents (the article asks for 2.11.0+; it adds the voice_conversation_engine protocol).
 # Versioned prompt agents, strict Responses text.format and safe trace capture reverified (IMP-11/51).
 # Foundry Conversations create/retrieve/items create/list/delete verified for customer continuity.
 azure-identity==1.26.0
-azure-ai-projects==2.9.0
+azure-ai-projects==2.12.0
 # Reviewed delivery-only RequestsTransport / pool-key TLS customization (IMP-FOUNDRY-DELIVERY-TLS).
 azure-core==1.41.0
 requests==2.34.2

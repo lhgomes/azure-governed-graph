@@ -19,7 +19,7 @@ param embeddingModelName string = 'text-embedding-3-large'
 param embeddingModelVersion string = '1'
 param decisionDeployment string = 'decision-v1'
 param retainedSubnets array = []
-@description('Opt-in gg-dev voice agent: a delegated subnet for hosted agents, injected into the new Foundry account, and a dedicated registry for the engine image.')
+@description('The gg-dev voice agent: a delegated subnet for hosted agents injected into the Foundry account at creation, a private endpoint to it, and a dedicated registry for the engine image.')
 param deployVoiceAgent bool = false
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
@@ -87,6 +87,18 @@ module ai 'modules/ai.bicep' = {
     appInsightsId: monitoring.outputs.appInsightsId
     appInsightsRouting: monitoring.outputs.appInsightsRouting
     agentSubnetId: network.outputs.agentSubnetId
+  }
+}
+module foundryPrivateEndpoint 'modules/foundry-private-endpoint.bicep' = if (deployVoiceAgent) {
+  name: 'foundry-private-endpoint'
+  scope: rg
+  params: {
+    location: location
+    tags: tags
+    token: token
+    accountId: ai.outputs.aiServicesId
+    privateEndpointSubnetId: network.outputs.privateEndpointSubnetId
+    virtualNetworkId: network.outputs.virtualNetworkId
   }
 }
 module voiceEngineRegistry 'modules/voice-engine-registry.bicep' = if (deployVoiceAgent) {

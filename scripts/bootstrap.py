@@ -102,7 +102,7 @@ def entra(inputs, foundation: dict, runner=None, composition=None) -> dict:
                      naming_seed=inputs.naming_seed, **({"engine": engine_principal} if engine_principal else {}))
 
     engine = {}
-    if getattr(inputs, "voice_agent", False):
+    if inputs.voice_demo:
         from scripts.voice_agent import publish
 
         identity, presenter = publish(runner, inputs, composition, foundation, register)

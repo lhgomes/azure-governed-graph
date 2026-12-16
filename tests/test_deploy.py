@@ -348,6 +348,9 @@ def test_entra_bootstrap_imports_modules_and_binds_exact_recovery_scope(monkeypa
         "client_id": "admin", "reader_group_id": "reader", "operator_group_id": "operator", "owner_group_id": "owner"})
     monkeypatch.setattr(configure_admin_console, "signed_in_user", lambda: "synthetic-owner")
     monkeypatch.setattr(configure_voice_demo, "configure", lambda *args, **kwargs: {"client_id": "voice"})
+    from scripts import voice_agent
+    monkeypatch.setattr(voice_agent, "publish", lambda runner, inputs, composition, foundation, register: (
+        {"principal_id": "engine-principal", "client_id": "engine-client"}, register("engine-principal")))
     inputs = SimpleNamespace(subscription="selected-subscription", operator_id="approved-operator", environment="gg-dev",
                              naming_seed="synthetic", voice_demo=True)
     security = {key: "synthetic" for key in ("pipelinePrincipalId", "fairnessPrincipalId",
@@ -1778,25 +1781,8 @@ ENGINE_BASE = {
     "composition": "examples/pension_wtp/deployment.json", "resource_group": "rg-gg-dev-synthetic"}
 
 
-def test_standard_delivery_does_not_ask_for_the_voice_agent_or_change_the_fingerprint():
-    inputs = delivery.Inputs.from_dict(ENGINE_BASE)
-    assert delivery.voice_agent_parameters(inputs) == {} and delivery.voice_engine_registration(None) == {}
-    fingerprint = redeploy.fingerprint(COMPOSITION, inputs, root=COMPOSITION.data_directory.parents[2])
-    assert "voice_agent" not in fingerprint["inputs"]
-    opted_in = delivery.Inputs.from_dict({**ENGINE_BASE, "voice_agent": True})
-    assert delivery.voice_agent_parameters(opted_in) == {"deployVoiceAgent": True}
-    assert redeploy.fingerprint(COMPOSITION, opted_in, root=COMPOSITION.data_directory.parents[2])["inputs"][
-        "voice_agent"] is True
-
-
-@pytest.mark.parametrize("extra", [{"voice_agent": "yes"}, {"voice_agent": True, "voice_demo": False}])
-def test_voice_agent_is_a_boolean_that_needs_the_voice_demo(extra):
-    with pytest.raises(delivery.DeliveryError, match="voice_agent"):
-        delivery.Inputs.from_dict({**ENGINE_BASE, **extra})
-
-
 @pytest.mark.parametrize("supplied", [True, False])
-def test_entra_bootstrap_publishes_the_voice_agent_only_when_opted_in(monkeypatch, supplied):
+def test_entra_bootstrap_publishes_the_voice_agent_with_the_voice_demo(monkeypatch, supplied):
     from types import SimpleNamespace
 
     from governedgraph.strategy_service import provision_auth
@@ -1821,7 +1807,7 @@ def test_entra_bootstrap_publishes_the_voice_agent_only_when_opted_in(monkeypatc
         return {"principal_id": ENGINE_PRINCIPAL, "client_id": ENGINE_CLIENT}, presenter
     monkeypatch.setattr(voice_agent, "publish", publish)
     inputs = SimpleNamespace(subscription="selected-subscription", operator_id="approved-operator", environment="gg-dev",
-                             naming_seed="synthetic", voice_demo=True, **({"voice_agent": True} if supplied else {}))
+                             naming_seed="synthetic", voice_demo=supplied)
     security = {key: "synthetic" for key in ("pipelinePrincipalId", "fairnessPrincipalId",
                                            "runtimePrincipalId", "adminPrincipalId")}
     result = bootstrap.entra(inputs, {"security": security, "gateway": {"gatewayUrl": "https://synthetic.invalid"}})
@@ -1831,11 +1817,14 @@ def test_entra_bootstrap_publishes_the_voice_agent_only_when_opted_in(monkeypatc
     assert result["voiceDemoClientId"] == "voice"
 
 
-def test_voice_agent_infrastructure_is_opt_in_dedicated_and_creation_time_only():
+def test_voice_agent_infrastructure_is_dedicated_and_created_with_the_account():
     main = (delivery.ROOT / "infra/main.bicep").read_text()
     assert "param deployVoiceAgent bool = false" in main
     assert "module voiceEngineRegistry 'modules/voice-engine-registry.bicep' = if (deployVoiceAgent)" in main
     assert "voiceEngine: deployVoiceAgent ?" in main
+    assert "module foundryPrivateEndpoint 'modules/foundry-private-endpoint.bicep' = if (deployVoiceAgent)" in main
+    endpoint = (delivery.ROOT / "infra/modules/foundry-private-endpoint.bicep").read_text()
+    assert "groupIds: [ 'account' ]" in endpoint and "privatelink.services.ai.azure.com" in endpoint
     ai = (delivery.ROOT / "infra/modules/ai.bicep").read_text()
     assert "networkInjections: empty(agentSubnetId) ? null :" in ai and "useMicrosoftManagedNetwork: false" in ai
     network = (delivery.ROOT / "infra/modules/network.bicep").read_text()
@@ -1848,3 +1837,13 @@ def test_voice_agent_infrastructure_is_opt_in_dedicated_and_creation_time_only()
     assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module and "roleAssignments" not in module
     assert "configuration.?voiceEnginePrincipalId ?? ''" in (
         delivery.ROOT / "examples/pension_wtp/infra/workloads.bicep").read_text()
+
+
+def test_retained_subnets_cannot_take_the_foundry_agent_subnet_or_its_name():
+    base = {"name": "extra", "address_prefix": "10.33.9.0/28"}
+    delivery.check_retained_subnets((base,))
+    for item in ({**base, "address_prefix": "10.33.8.16/28"}, {**base, "address_prefix": "10.33.8.0/24"},
+                 {**base, "name": "foundry-agents"}):
+        with pytest.raises(delivery.DeliveryError):
+            delivery.check_retained_subnets((item,))
+    assert delivery.AGENT_SUBNET in (delivery.ROOT / "infra/modules/network.bicep").read_text()

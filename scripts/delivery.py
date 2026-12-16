@@ -197,7 +197,8 @@ class Composition:
                    raw["member_values_module"], env)
 
 
-MANAGED_SUBNETS = frozenset({"container-apps", "apim", "private-endpoints"})
+MANAGED_SUBNETS = frozenset({"container-apps", "apim", "private-endpoints", "foundry-agents"})
+AGENT_SUBNET = "10.33.8.0/27"  # the delegated Foundry hosted-agent subnet in infra/modules/network.bicep
 
 
 def check_retained_subnets(items: tuple) -> None:
@@ -220,6 +221,8 @@ def check_retained_subnets(items: tuple) -> None:
             raise DeliveryError("retained subnet address_prefix must be a CIDR block") from None
         if not network.subnet_of(ipaddress.ip_network("10.33.0.0/16")):
             raise DeliveryError("retained subnet must lie inside the virtual network address space")
+        if network.overlaps(ipaddress.ip_network(AGENT_SUBNET)):
+            raise DeliveryError("retained subnet overlaps the Foundry agent subnet " + AGENT_SUBNET)
     if len(set(names)) != len(names):
         raise DeliveryError("retained subnet names must be unique")
 
@@ -235,9 +238,6 @@ class Inputs:
     location: str = "swedencentral"
     search_location: str = "swedencentral"
     voice_demo: bool = True
-    # Opt-in: publish the Foundry voice agent and its governed conversation engine in this run. The Foundry account is then
-    # created with network injection, which cannot be added to an existing account, so use it with a new target.
-    voice_agent: bool = False
     environment: str = "gg-dev"
     decision_deployment: str = "decision-v1"
     # Subnets created outside the template that a redeployment must keep, as {"name", "address_prefix"} with an
@@ -291,18 +291,11 @@ class Inputs:
             raise DeliveryError("on-call destination required")
         if not isinstance(value.voice_demo, bool):
             raise DeliveryError("voice_demo must be a boolean")
-        if not isinstance(value.voice_agent, bool) or (value.voice_agent and not value.voice_demo):
-            raise DeliveryError("voice_agent must be a boolean and requires voice_demo")
         if not isinstance(value.decision_deployment, str) or not re.fullmatch(
             r"[A-Za-z0-9_-]{1,64}", value.decision_deployment
         ):
             raise DeliveryError("decision_deployment must be a non-empty Foundry deployment name")
         return value
-
-
-def voice_agent_parameters(inputs) -> dict:
-    """Foundation parameters of the opt-in voice agent; empty for a standard delivery."""
-    return {"deployVoiceAgent": True} if getattr(inputs, "voice_agent", False) else {}
 
 
 def voice_engine_registration(identity: dict | None) -> dict:

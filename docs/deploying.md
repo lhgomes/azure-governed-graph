@@ -552,9 +552,9 @@ private ignored configuration, never source control. Reusing an existing target
 preserves its seed, group and subscription; accidental scope changes are refused.
 `voice_demo: false` disables the presenter, synthetic capture and console trace
 lookup together. The console still uses its own reviewed sign-in.
-`voice_agent: true` is optional and opt-in (it needs `voice_demo`): it also publishes the Foundry voice agent and its
-governed conversation engine in the same run ([details](voice-agent-frontend.md#one-delivery-run)). It creates the Foundry
-account with network injection, which cannot be added later, so use it with `--new`.
+With `voice_demo` enabled (the default) the delivery also publishes the Foundry voice agent and its governed conversation
+engine ([details](voice-agent-frontend.md#one-delivery-run)). It creates the Foundry account with network injection, which
+cannot be added later, so use it with `--new`.
 
 The extension manifest contains only its name, synthetic watermark, approved
 data directory, release-approval file, overlay Dockerfile, workload Bicep

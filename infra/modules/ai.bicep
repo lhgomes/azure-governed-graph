@@ -150,6 +150,7 @@ output contentSafetyName string = contentSafety.name
 output contentSafetyEndpoint string = 'https://${contentSafety.properties.customSubDomainName}.cognitiveservices.azure.com'
 output aiServicesEndpoint string = aiServices.properties.endpoint
 output embeddingEndpoint string = 'https://${aiServices.properties.customSubDomainName}.openai.azure.com'
+output aiServicesId string = aiServices.id
 output projectPrincipalId string = project.identity.principalId
 output projectEndpoint string = 'https://${aiServices.properties.customSubDomainName}.services.ai.azure.com/api/projects/${project.name}'
 output projectResourceId string = project.id

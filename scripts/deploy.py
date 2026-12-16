@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from scripts.delivery import (ROOT, Composition, DeliveryError, Runner, build, build_together, environment_values, provision,
-                              run_job, run_together, save_json, voice_agent_parameters)
+                              run_job, run_together, save_json)
 from scripts import redeploy
 from scripts.azd_env import EnvError, derived, load
 from scripts.deployment_target import new_target, read_inputs, same_scope, select_target
@@ -106,7 +106,7 @@ def deploy(runner, inputs, composition, *, catalogue_upgrade: bool = False) -> d
             "decisionDeployment": inputs.decision_deployment,
             "publisherEmail": inputs.on_call_email, "deployDevIssuer": True,
             "deploySyntheticContactCentre": True, "deployAdminConsole": True,
-            "deployVoicePersona": inputs.voice_demo, **voice_agent_parameters(inputs)}
+            "deployVoicePersona": inputs.voice_demo, "deployVoiceAgent": inputs.voice_demo}
     print("Deploying foundation...", flush=True)
     stage(runner, "foundation")
     foundation = provision(runner, inputs, "infra/main.bicep", {**base, "retainedSubnets": inputs.subnet_parameters()})["foundation"]

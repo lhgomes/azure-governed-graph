@@ -1,7 +1,7 @@
-"""Opt-in gg-dev voice agent: build the engine image, publish the hosted engine and the voice agent in one delivery run.
+"""The gg-dev voice agent: build the engine image, publish the hosted engine and the voice agent in one delivery run.
 
 The engine's Foundry agent identity exists as soon as its first version is created, so the same run can read it, assign it
-the issuer role (bootstrap) and let the issuer accept it (Bicep). Nothing here runs for a standard delivery.
+the issuer role (bootstrap) and let the issuer accept it (Bicep). It runs whenever the voice demo is enabled.
 """
 from __future__ import annotations
 

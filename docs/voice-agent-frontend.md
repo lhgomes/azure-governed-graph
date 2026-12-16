@@ -67,11 +67,14 @@ stands in for the missing member identity provider behind the same contract. It 
 
 ### One delivery run
 
-`voice_agent: true` in the private delivery inputs (it needs `voice_demo`) makes one run do everything, with no manual step:
+Every delivery that enables `voice_demo` (the default) publishes the voice agent and its engine; there is no separate flag
+and no manual step:
 
-1. **Foundation.** `deployVoiceAgent` adds a delegated `foundry-agents` subnet (/27), creates the Foundry account with
-   `networkInjections` on it, and creates a dedicated registry `crve<token>` whose only role assignment is `AcrPull` for the
-   project's identity. The shared registry is never opened to Foundry.
+1. **Foundation.** `deployVoiceAgent` adds a delegated `foundry-agents` subnet (10.33.8.0/27, /27 being the supported
+   minimum), creates the Foundry account with `networkInjections` on it, and adds a private endpoint with the three
+   `privatelink` DNS zones so injected agents reach the account privately (public inbound access stays enabled for the
+   delivery machine). It also creates a dedicated registry `crve<token>` whose only role assignment is `AcrPull` for the
+   Foundry project identity; the shared registry is never opened to Foundry.
 2. **Images.** The engine image is built into that dedicated registry (framework layer, then the extension layer).
 3. **Identities.** Bootstrap registers the presenter, publishes the hosted engine `gg-voice-engine` (protocol
    `voice_conversation_engine` 1.0.0) with the internal orchestrator and issuer URLs, waits until it is active, reads its
@@ -79,15 +82,29 @@ stands in for the missing member identity provider behind the same contract. It 
    that engine version, with `store: false`. A rerun reuses identical versions and registers again only if the identity changed.
 4. **Workloads.** Bicep sets `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID` on `ca-gg-voice-issuer`.
 
-Network injection can only be chosen when a Foundry account is created, so use `voice_agent` with a new target
-(`--new`). Without the input, a standard delivery sends the same parameters, issuer environment and Entra assignments, and
-keeps the same fingerprint. The agent's Entra identity gets no role on any Azure resource.
+Network injection can only be chosen when a Foundry account is created, so this is for a new target (`--new`). The agent's
+Entra identity gets no role on any Azure resource.
 
-**Unverified, because nothing has been deployed:** that injection alone, without the standard setup's bring-your-own Storage,
-Search and Cosmos DB, is enough for hosted agents; that `azure-ai-projects` 2.9.0 (the repo pin; the voice-agent article asks
-for 2.11.0 or later) serializes these definitions as the service expects; that the service accepts the engine protocol string;
-that the engine reaches the internal workloads through the private endpoint's DNS zone; that the agent identity's tokens
-carry the client ID in `azp`; that the deploying identity may join the agent subnet; and the 10.33.8.0/27 range being free.
+**Verified before delivery** (Microsoft Learn as of 2026-12-16, the repo, and the delivering subscription):
+
+- Injection with platform-managed data resources, no bring-your-own Storage, Search or Cosmos DB, is a supported
+  configuration ([networking options](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/networking-options),
+  sample template `11-private-network-basic-vnet`); an older Q&A answer saying otherwise is superseded.
+- Sweden Central supports voice-based agents and private VNet
+  ([regions](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/limits-quotas-regions)).
+- `azure-ai-projects` 2.12.0 (pinned; the voice article needs 2.11.0 or later) lists `voice_conversation_engine` as an
+  endpoint protocol and exposes `instance_identity` with `principal_id` and `client_id`.
+- Agent identity tokens carry the identity's application ID in `azp`/`appid` and `idtyp=app`
+  ([token claims](https://learn.microsoft.com/en-us/entra/agent-id/agent-token-claims)), which is what the issuer checks.
+- The subscription's only existing virtual network is another 10.33.0.0/16 deployment with no peering, and the new VNet
+  is created by this template, so 10.33.8.0/27 cannot collide; retained subnets that overlap it are rejected.
+- The injected subnet sits in the VNet whose private DNS zone for the Container Apps domain is linked, so the orchestrator and
+  the issuer resolve to their private endpoint; no NSG or firewall is defined on that subnet.
+- `az deployment sub validate` of the real foundation template with the voice agent enabled succeeds in this subscription.
+
+**Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
+engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
+targets. The delivery fails with a named step if any of these does not hold.
 
 ## Gaps to raise with the Foundry product group
 
