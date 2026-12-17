@@ -45,13 +45,13 @@ END_TO_END = [
     ("Old model: push-to-talk Voice mode", [
         (0, 1.46, "stt", ""), (1.46, 12.12, "turn", ""), (12.12, 13.41, "speech", ""), (13.41, 38.33, "play", "")],
      13.41, 38.33,
-     "speech to text 1.5 s | governed turn and the 4 s context load, about 10.7 s | first sentence spoken 1.3 s | "
-     "4 sentences stream while earlier ones play"),
+     ("speech to text 1.5 s | governed turn and the 4 s context load, about 10.7 s | first sentence spoken 1.3 s | "
+      "4 sentences stream while earlier ones play")),
     ("New model: Foundry voice agent with all improvements", [
         (0, 3.5, "load", ""), (3.5, 8.71, "turn", ""), (8.71, 9.96, "speech", ""), (9.96, 32.61, "play", "")],
      9.96, 32.61,
-     "recording forwarded, end-of-speech wait and speech to text, about 3.5 s (inferred) | governed turn 4.9 s plus the engine "
-     "hop | first audio 1.3 s | audio streams in 1 s pieces"),
+     ("recording forwarded, end-of-speech wait and speech to text, about 3.5 s (inferred) | governed turn 4.9 s plus the engine "
+      "hop | first audio 1.3 s | audio streams in 1 s pieces")),
 ]
 
 
