@@ -28,6 +28,7 @@ from governedgraph.agents.persona_simulator import ScriptedPersona
 from governedgraph.agents.counsellor import DISCLOSURE, TEMPLATES
 from governedgraph.voice.access import COOKIE, enabled, verify
 from governedgraph.voice.agent_session import AGENT_NAME, AgentSession
+from governedgraph.voice.agent_stream import PageAudioSink
 from governedgraph.voice.azure_voice import open_counsellor_speech as open_speech
 from governedgraph.voice.hosted import VoiceScriptRequest
 from governedgraph.voice.member_issuer_client import member_bearer, select_persona
@@ -528,10 +529,25 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
     seconds: list[float] = []
     ended_by, session_ended = "presenter", False
 
+    first_audio: list[float] = []
+    opening_first_audio: list[float] = []
+    turns_started = False
+
+    async def on_progress(evidence: dict) -> None:
+        progress.append(evidence)
+        await socket.send_json({"kind": "progress", **evidence})
+
+    sink = PageAudioSink(audio, on_progress)
+
     async def deliver(reply) -> None:
+        if reply.streamed:
+            # The audio and the evidence were relayed as they arrived; what is left is to let the page finish playing.
+            await sink.finish()
+            if reply.first_audio_seconds is not None:
+                (first_audio if turns_started else opening_first_audio).append(reply.first_audio_seconds)
+            return
         if reply.progress is not None:
-            progress.append(reply.progress)
-            await socket.send_json({"kind": "progress", **reply.progress})
+            await on_progress(reply.progress)
         audio.caption = {"role": "counsellor", "text": reply.text, "final_sentence": True, "acknowledgement": False}
         await audio.play(reply.pcm)
 
@@ -547,9 +563,10 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
             await select_persona(credential, issuer, simulation.simulation_id if simulation else None)
         connection = await stack.enter_async_context(project.voice_agents.realtime.connect(
             agent_name=AGENT_NAME, agent_session_id=uuid4().hex))
-        session = AgentSession(connection)
+        session = AgentSession(connection, sink)
         stack.push_async_callback(session.close)
         await deliver(await session.opening())
+        turns_started = True
         typed = simulation is not None and simulation.channel == "chat"
         if live is not None and not typed:
             await session.end_of_speech(PERSONA_END_OF_SPEECH_MS)
@@ -574,7 +591,9 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
     await socket.send_json({
         "kind": "complete", "journey_id": journey_id,
         "metrics": {"turn_count": len(seconds), "turn_seconds": seconds,
-                    "measurement": "agent_end_of_input_to_complete_response_audio"},
+                    "measurement": "agent_end_of_input_to_complete_response_audio",
+                    "first_audio_seconds": first_audio, "opening_first_audio_seconds": opening_first_audio,
+                    "first_audio_measurement": "agent_end_of_input_to_first_audio_chunk_relayed"},
         "session_ended": session_ended, "ended_by": ended_by, "state": last.get("state", ""),
         "strategy": progress[0].get("strategy") if progress else None,
         "suspended": progress[0].get("suspended", []) if progress else [],

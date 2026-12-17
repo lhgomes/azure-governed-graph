@@ -10,6 +10,7 @@ import base64
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Protocol
 
 from governedgraph.voice.voice_live_bridge import PCM_RATE, VoiceError, validate_pcm
 
@@ -24,6 +25,17 @@ PENDING_GRACE_SECONDS = 10.0
 CHUNK_PACING_SECONDS = 0.05
 
 
+class ReplySink(Protocol):
+    """Receives a reply while it is still being generated, so it can be played without waiting for the end."""
+
+    async def begin_response(self) -> None: ...
+    async def audio(self, pcm: bytes) -> None: ...
+    async def text(self, delta: str) -> None: ...
+    async def transcript_done(self, transcript: str) -> None: ...
+    async def progress(self, evidence: dict) -> None: ...
+    async def end_response(self, completed: bool) -> None: ...
+
+
 @dataclass
 class AgentReply:
     heard: str = ""
@@ -32,6 +44,8 @@ class AgentReply:
     progress: dict | None = None
     seconds: float = 0.0
     responses: int = 0
+    streamed: bool = False  # the audio went to a sink as it arrived, so `pcm` is empty
+    first_audio_seconds: float | None = None
     _parts: list[bytes] = field(default_factory=list, repr=False)
 
 
@@ -40,8 +54,9 @@ def _event(raw) -> Mapping:
 
 
 class AgentSession:
-    def __init__(self, connection):
+    def __init__(self, connection, sink: ReplySink | None = None):
         self.connection = connection
+        self.sink = sink
         self._events: asyncio.Queue = asyncio.Queue()
         self._reader: asyncio.Task | None = None
 
@@ -92,23 +107,43 @@ class AgentSession:
                     heard += 1
                     reply.heard = (reply.heard + " " + text).strip()
             elif kind == "response.output_audio.delta":
-                audio.append(base64.b64decode(event.get("delta", ""), validate=True))
+                data = base64.b64decode(event.get("delta", ""), validate=True)
+                if self.sink is not None:
+                    if reply.first_audio_seconds is None:
+                        reply.first_audio_seconds = time.monotonic() - started
+                    reply.streamed = True
+                    await self.sink.audio(data)
+                else:
+                    audio.append(data)
+            elif kind == "response.output_audio_transcript.delta" and self.sink is not None:
+                await self.sink.text(str(event.get("delta", "")))
             elif kind == "response.output_audio_transcript.done":
                 words.append(str(event.get("transcript", "")).strip())
+                if self.sink is not None:
+                    await self.sink.transcript_done(str(event.get("transcript", "")))
             elif kind == "response.invocation.delta" and isinstance(event.get("delta"), Mapping):
                 reply.progress = dict(event["delta"])
+                if self.sink is not None:
+                    await self.sink.progress(reply.progress)
             elif kind == "response.created":
                 open_responses += 1
                 audio, words = [], []
+                if self.sink is not None:
+                    await self.sink.begin_response()
             elif kind == "response.done":
                 open_responses -= 1
                 status = (event.get("response") or {}).get("status")
                 if status == "cancelled":
-                    # The next utterance interrupted it: what was cut off is neither played nor reported.
+                    # The next utterance interrupted it: what was cut off is neither played nor reported. Audio a sink
+                    # already played stays played, as with a speaker who is cut off.
                     audio, words = [], []
+                    if self.sink is not None:
+                        await self.sink.end_response(False)
                     continue
                 if status not in (None, "completed"):
                     raise VoiceError("the voice agent response did not complete")
+                if self.sink is not None:
+                    await self.sink.end_response(True)
                 reply._parts.extend(audio)
                 reply.text = " ".join(part for part in (reply.text, *words) if part)
                 audio, words = [], []

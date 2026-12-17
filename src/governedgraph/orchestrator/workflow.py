@@ -45,8 +45,11 @@ def _screen_history(c) -> ScreenResult:
         c.tools.conversation_history = ()
         return ScreenResult(True)
     offset, flagged = 0, []
-    for documents in batches:
-        result = dependency("content_safety", c.screen.screen, "", c.tools.auth_ref, documents)
+    prescreen = getattr(c, "prescreen", None)
+    for index, documents in enumerate(batches):
+        early = prescreen.history_batch(index, documents) if prescreen is not None else None
+        result = (dependency("content_safety", early.result) if early is not None
+                  else dependency("content_safety", c.screen.screen, "", c.tools.auth_ref, documents))
         if not result.allowed:
             if result.reason != PROMPT_SHIELDS_DOCUMENT_ATTACK:
                 return result
@@ -69,10 +72,15 @@ def _screen_input(c, turn: MemberTurn) -> None:
     from governedgraph.agents.counsellor import dependency
 
     source = "current_message"
+    prescreen = getattr(c, "prescreen", None)
     with c.tools.trace.measure("screening"):
-        screen = dependency("content_safety", c.screen.screen, turn.utterance, c.tools.auth_ref)
+        early = prescreen.message_for(turn.utterance) if prescreen is not None else None
+        screen = (dependency("content_safety", early.result) if early is not None
+                  else dependency("content_safety", c.screen.screen, turn.utterance, c.tools.auth_ref))
         if screen.allowed and c.tools.conversation_history:
             source, screen = "history", _screen_history(c)
+        if prescreen is not None:
+            prescreen.account(c.screen)
     if screen.allowed:
         c.tools.conversation_screened = True
         turn.route = "intent"

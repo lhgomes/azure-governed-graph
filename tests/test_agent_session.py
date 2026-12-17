@@ -379,3 +379,264 @@ def test_an_interrupted_answer_is_dropped_and_an_input_that_never_gets_one_does_
     reply = asyncio.run(AgentSession(connection).say(PCM, timeout=2))
     assert reply.text == "The explanation." and reply.pcm == PCM and reply.responses == 1
     assert reply.heard == "Good afternoon. Explain my letter"
+
+
+class Recorder:
+    """A reply sink that records what it is given, in order."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def begin_response(self):
+        self.calls.append(("begin",))
+
+    async def audio(self, pcm):
+        self.calls.append(("audio", len(pcm)))
+
+    async def text(self, delta):
+        self.calls.append(("text", delta))
+
+    async def transcript_done(self, transcript):
+        self.calls.append(("transcript_done", transcript))
+
+    async def progress(self, evidence):
+        self.calls.append(("progress", evidence["state"]))
+
+    async def end_response(self, completed):
+        self.calls.append(("end", completed))
+
+
+class Gated(Connection):
+    """Withholds `after` until released, to prove what happens before the end of a reply."""
+
+    def __init__(self, before, after):
+        super().__init__(*before)
+        self.after, self.gate = list(after), asyncio.Event()
+
+    async def recv(self):
+        while not self.events:
+            if self.gate.is_set() and self.after:
+                self.events, self.after = self.after, []
+                continue
+            await asyncio.sleep(0.005)
+        return self.events.pop(0)
+
+
+def test_audio_progress_and_text_reach_the_sink_while_the_reply_is_still_being_generated():
+    created = {"type": "response.created"}
+    before = [created, {"type": "response.invocation.delta", "delta": {"state": "resolved"}},
+              {"type": "response.output_audio_transcript.delta", "delta": "Hello "}, audio_delta(PCM)]
+    after = [audio_delta(PCM), {"type": "response.output_audio_transcript.delta", "delta": "again."},
+             {"type": "response.output_audio_transcript.done", "transcript": "Hello again."},
+             {"type": "response.done", "response": {"status": "completed"}}]
+
+    async def run():
+        connection, sink = Gated(before, after), Recorder()
+        session = AgentSession(connection, sink)
+        task = asyncio.create_task(session.opening(timeout=5))
+        for _ in range(200):
+            if ("audio", len(PCM)) in sink.calls:
+                break
+            await asyncio.sleep(0.01)
+        early = list(sink.calls)
+        assert not task.done()
+        connection.gate.set()
+        return early, sink.calls, await task
+    early, calls, reply = asyncio.run(run())
+    assert early == [("begin",), ("progress", "resolved"), ("text", "Hello "), ("audio", len(PCM))]
+    assert calls[-3:] == [("transcript_done", "Hello again."), ("end", True)][-2:] or calls[-1] == ("end", True)
+    assert [call for call in calls if call[0] == "audio"] == [("audio", len(PCM))] * 2
+    assert reply.streamed and reply.pcm == b"" and reply.text == "Hello again."
+    assert reply.progress == {"state": "resolved"} and 0 <= reply.first_audio_seconds < 5 and reply.responses == 1
+
+
+def test_an_interrupted_streamed_reply_ends_the_sink_response_as_cancelled():
+    events = [{"type": "response.created"}, audio_delta(PCM),
+              {"type": "response.done", "response": {"status": "cancelled"}},
+              {"type": "response.created"}, *spoken("The answer.")[:-1], {"type": "response.done", "response": {"status": "completed"}}]
+    sink = Recorder()
+    reply = asyncio.run(AgentSession(Connection(*events), sink).opening(timeout=2))
+    assert [call for call in sink.calls if call[0] == "end"] == [("end", False), ("end", True)]
+    assert reply.text == "The answer." and reply.responses == 1
+
+
+class FakeDevice:
+    def __init__(self):
+        self.frames, self.began, self.finished, self.caption = [], 0, 0, None
+
+    def begin_reply(self):
+        self.began += 1
+
+    async def play(self, pcm):
+        self.frames.append((len(pcm), self.caption))
+
+    async def finish_reply(self):
+        self.finished += 1
+
+
+def one_second(n=1):
+    return b"\x01\x00" * 24000 * n
+
+
+def test_the_page_sink_starts_after_a_short_piece_then_sends_whole_seconds_with_text_and_a_final_flag():
+    from governedgraph.voice.agent_stream import PageAudioSink
+
+    device, evidence = FakeDevice(), []
+
+    async def on_progress(item):
+        evidence.append(item)
+
+    async def run():
+        sink = PageAudioSink(device, on_progress)
+        await sink.begin_response()
+        await sink.progress({"state": "resolved"})
+        await sink.text("First ")
+        await sink.audio(b"\x01\x00" * 4800)   # 0.2 s: not enough to start
+        assert device.frames == []
+        await sink.audio(b"\x01\x00" * 4800)   # 0.4 s in total: the first piece goes out
+        await sink.text("second. ")
+        await sink.audio(one_second())          # a full second collected: the next piece goes out
+        await sink.text("Third.")
+        await sink.audio(b"\x01\x00" * 100 + b"\x02")  # an odd byte is held back, not split
+        await sink.end_response(True)
+        await sink.finish()
+        await sink.finish()
+    asyncio.run(run())
+    assert evidence == [{"state": "resolved"}]
+    assert [length for length, _ in device.frames] == [19200, 48000, 200]
+    assert [caption["text"] for _, caption in device.frames] == ["First ", "second. ", "Third."]
+    assert [caption["final_sentence"] for _, caption in device.frames] == [False, False, True]
+    assert all(caption["role"] == "counsellor" and caption["acknowledgement"] is False for _, caption in device.frames)
+    assert device.began == 1 and device.finished == 1  # one queued reply, waited for once
+
+
+def test_the_page_sink_uses_the_final_transcript_only_when_no_text_arrived_piece_by_piece():
+    from governedgraph.voice.agent_stream import PageAudioSink
+
+    async def play(deltas):
+        device = FakeDevice()
+        sink = PageAudioSink(device, lambda item: asyncio.sleep(0))
+        await sink.begin_response()
+        for delta in deltas:
+            await sink.text(delta)
+        await sink.transcript_done("Full transcript.")
+        await sink.audio(one_second())
+        await sink.end_response(True)
+        return [caption["text"] for _, caption in device.frames]
+    assert asyncio.run(play([])) == ["Full transcript."]
+    assert asyncio.run(play(["Piece ", "by piece."])) == ["Piece by piece."]
+
+
+def test_text_that_arrives_after_the_last_sound_still_travels_in_a_final_frame():
+    from governedgraph.voice.agent_stream import PageAudioSink
+
+    device = FakeDevice()
+
+    async def run():
+        sink = PageAudioSink(device, lambda item: asyncio.sleep(0))
+        await sink.begin_response()
+        await sink.audio(b"\x01\x00" * 9600)  # exactly the first piece
+        await sink.text("All of it.")
+        await sink.end_response(True)
+    asyncio.run(run())
+    assert [(length, caption["text"], caption["final_sentence"]) for length, caption in device.frames] == [
+        (19200, "", False), (2, "All of it.", True)]
+
+
+def test_an_interrupted_response_drops_what_was_not_yet_sent_and_the_next_one_starts_clean():
+    from governedgraph.voice.agent_stream import PageAudioSink
+
+    device = FakeDevice()
+
+    async def run():
+        sink = PageAudioSink(device, lambda item: asyncio.sleep(0))
+        await sink.begin_response()
+        await sink.audio(b"\x01\x00" * 100)
+        await sink.text("never sent")
+        await sink.end_response(False)
+        await sink.begin_response()
+        await sink.text("Fresh.")
+        await sink.audio(b"\x01\x00" * 100)
+        await sink.end_response(True)
+    asyncio.run(run())
+    assert [(length, caption["text"]) for length, caption in device.frames] == [(200, "Fresh.")]
+
+
+def test_the_demo_plays_the_first_audio_before_the_agent_has_finished_the_answer(monkeypatch):
+    """The relay must not hold the answer back: the first frame reaches the page while the agent is still talking."""
+    created = {"type": "response.created"}
+    opening = [created, *spoken("Disclosure.")[:-1], {"type": "response.done", "response": {"status": "completed"}}]
+    answer_start = [heard("Explain my letter"), created,
+                    {"type": "response.output_audio_transcript.delta", "delta": "The explanation "},
+                    audio_delta(one_second())]
+    answer_end = [{"type": "response.output_audio_transcript.delta", "delta": "continues."}, audio_delta(one_second()),
+                  {"type": "response.output_audio_transcript.done", "transcript": "The explanation continues."},
+                  {"type": "response.done", "response": {"status": "completed"}}]
+    state = {}
+
+    class Streaming(Gated):
+        async def _append(self, *, audio):
+            self.appended.append(audio)
+            if not state.get("released"):
+                state["released"] = True
+                self.events += answer_start
+    connection = Streaming(opening, answer_end)
+    connection.after_audio = []
+
+    class Realtime:
+        def connect(self, **kwargs):
+            class Manager:
+                async def __aenter__(self):
+                    return connection
+
+                async def __aexit__(self, *exc):
+                    return False
+            return Manager()
+
+    class Project:
+        def __init__(self, **kwargs):
+            self.voice_agents = SimpleNamespace(realtime=Realtime())
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def select(credential, client, simulation_id):
+        return None
+    monkeypatch.setattr("azure.ai.projects.aio.AIProjectClient", Project)
+    monkeypatch.setattr(presenter, "select_persona", select)
+
+    class StreamSocket(Socket):
+        async def send_bytes(self, data):
+            await super().send_bytes(data)
+            frames = [item for item in self.sent if isinstance(item, tuple)]
+            answer_frames = [item for item in self.sent if isinstance(item, dict) and item.get("text") == "The explanation "]
+            if answer_frames and not connection.gate.is_set():
+                # The first piece of the answer is on its way to the page; only now does the agent finish.
+                state["first_answer_frame_before_done"] = True
+                connection.gate.set()
+            return frames
+
+        async def receive_json(self):
+            # Like the page: every frame is acknowledged once, in the order it was sent.
+            self.acked = getattr(self, "acked", 0) + 1
+            return {"kind": "played", "id": self.audio_ids[self.acked - 1]}
+
+    socket = StreamSocket({"type": "websocket.receive", "bytes": PCM},
+                          {"type": "websocket.receive", "text": json.dumps({"kind": "end", "request_id": "end-1"})})
+
+    def report(request):
+        return httpx.Response(200, json={"records": [], "delivered_response_ids": []})
+
+    async def run():
+        client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
+        await presenter.serve_agent(socket, object(), client, "MBR-1", "token")
+    asyncio.run(asyncio.wait_for(run(), 20))
+    assert state.get("first_answer_frame_before_done") is True
+    texts = [item["text"] for item in socket.sent if isinstance(item, dict) and item.get("role") == "counsellor"]
+    assert texts[-2:] == ["The explanation ", "continues."]
+    complete = socket.sent[-1]
+    assert complete["kind"] == "complete" and len(complete["metrics"]["first_audio_seconds"]) == 1
+    assert len(complete["metrics"]["opening_first_audio_seconds"]) == 1

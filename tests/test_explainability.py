@@ -16,7 +16,7 @@ from governedgraph.common.contracts import ContractError, ExplainabilityRecord, 
 from governedgraph.common.member_auth import MemberIdentity
 from governedgraph.explainability.reconcile import LEGACY_LABEL, reconciliation_report, run_reconciliation
 from governedgraph.explainability.store import (
-    AuditConflict, AuditStorageUnavailable, AuditUnavailable, BlobExplainabilityStore,
+    AuditConflict, AuditStorageUnavailable, AuditUnavailable, BlobExplainabilityStore, response_blob_name,
     LocalExplainabilityStore, QueuedExplainabilityStore, enqueue_in_transaction, system_record,
 )
 from counsellor_doubles import install
@@ -59,6 +59,9 @@ class Primary:
     def read_member(self, member_ref):
         return self.store.read_member(member_ref)
 
+    def read_response(self, member_ref, journey_id, response_id):
+        return self.store.read_response(member_ref, journey_id, response_id)
+
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch, isolated_conversations):
@@ -92,6 +95,20 @@ def test_b4_reconciliation_exactly_one_record_for_every_delivered_response(runti
     assert {r["response_kind"] for r in primary.read_all()} == {
         "disclosure", "explanation", "acknowledgment", "escalation",
     }
+
+
+def test_b4_a_follow_up_turn_checks_the_previous_answer_without_scanning_the_members_history(runtime):
+    service, primary = runtime
+    primary.read_member = lambda member_ref: pytest.fail("a turn must not scan the member's audit history")
+    jid = service.start(MEMBER, "voice", "standard")["journey_id"]
+    first = service.turn(jid, "explain", MEMBER, "", "Explain my transition letter")
+    second = service.turn(jid, "follow", MEMBER, "", "It stays the same and can go up or down each year.")
+    assert not first["escalated"] and not second["escalated"]
+    assert first["audit_status"] == second["audit_status"] == "committed"
+    # The previous answer was still found and linked, through the one record read.
+    with service.store.transaction(jid) as transaction:
+        events = transaction.record.journey.events
+    assert any(event.response_id for event in events)
 
 
 def test_ad07_store_failure_queues_durably_and_restart_retries(runtime, caplog):
@@ -231,7 +248,11 @@ def blob_store(monkeypatch):
         pass
 
     errors = ModuleType("azure.core.exceptions")
+    class ResourceNotFoundError(AzureError):
+        pass
+
     errors.AzureError, errors.ResourceExistsError = AzureError, ResourceExistsError
+    errors.ResourceNotFoundError = ResourceNotFoundError
     for name in ("azure", "azure.core"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
     monkeypatch.setitem(sys.modules, "azure.core.exceptions", errors)
@@ -250,6 +271,8 @@ def blob_store(monkeypatch):
             blobs[self.name] = data
 
         def download_blob(self):
+            if self.name not in blobs:
+                raise ResourceNotFoundError()
             return SimpleNamespace(readall=lambda: blobs[self.name])
 
     container = SimpleNamespace(get_blob_client=Blob,
@@ -276,6 +299,47 @@ def test_b4_blob_records_are_create_only_and_keep_historical_jsonl_readable(blob
     assert len(store.read_member(MEMBER.member_ref)) == 2
     assert store.read_member(OTHER.member_ref) == []
     assert uploads == [False, False, False]
+
+
+def test_b4_one_response_record_is_read_directly_without_scanning_the_members_history(blob_store):
+    store, _, _ = blob_store
+    journey = Journey("J-synthetic", MEMBER.member_ref)
+    records = [system_record(journey, uuid4().hex, "disclosure") for _ in range(40)]
+    for record in records:
+        store.append(record)
+    other = system_record(Journey("J-other", OTHER.member_ref), records[7].response_id, "disclosure")
+    store.append(other)
+    reads = []
+    original = store._container.get_blob_client
+
+    def counting_client(name):
+        reads.append(name)
+        return original(name)
+    store._container.get_blob_client = counting_client
+    store._container.list_blobs = lambda **_: pytest.fail("a response lookup must not list or scan the history")
+    wanted = records[7]
+    assert store.read_response(MEMBER.member_ref, "J-synthetic", wanted.response_id) == [asdict(wanted)]
+    assert reads == [response_blob_name(MEMBER.member_ref, "J-synthetic", wanted.response_id)]
+    # Another member, another journey, an unknown response and an empty ID never match, and none of them scan.
+    assert store.read_response(OTHER.member_ref, "J-synthetic", wanted.response_id) == []
+    assert store.read_response(MEMBER.member_ref, "J-other", wanted.response_id) == []
+    assert store.read_response(MEMBER.member_ref, "J-synthetic", uuid4().hex) == []
+    assert store.read_response(MEMBER.member_ref, "J-synthetic", "") == []
+    assert store.read_response(OTHER.member_ref, "J-other", wanted.response_id) == [asdict(other)]
+
+
+def test_b4_a_direct_read_fails_closed_when_the_audit_store_is_unavailable(blob_store):
+    store, _, _ = blob_store
+    errors = sys.modules["azure.core.exceptions"]
+
+    class Unavailable(errors.AzureError):
+        pass
+
+    def broken(name):
+        raise Unavailable()
+    store._container.get_blob_client = broken
+    with pytest.raises(AuditStorageUnavailable):
+        store.read_response(MEMBER.member_ref, "J-synthetic", uuid4().hex)
 
 
 @pytest.mark.parametrize("code", ["LeaseAlreadyPresent", "LeaseIdMissing"])

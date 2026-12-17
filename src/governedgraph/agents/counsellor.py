@@ -214,6 +214,7 @@ class Counsellor:
 
         self.screen = AzurePromptShields(settings.content_safety_endpoint)
         self.screen.journey_id = journey.journey_id
+        self.prescreen = None  # set by the service when it started the Prompt Shields checks early
         self.decision_agents = {}
         if audit_store is None:
             audit_store = default_store(journey, audit_enqueue)
