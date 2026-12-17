@@ -1,11 +1,52 @@
 # Voice agent versus the old Voice mode: where the time goes
 
 ILLUSTRATIVE - synthetic data. Measured on 2026-12-17 on gg-dev with one fixed 8.7 s customer recording (the first line of the
-annelies persona), replayed into both deployments.
+annelies persona), replayed into both deployments. The chart's last lane shows the result after the three changes below.
 
 ![Where the time goes](img/voice-agent-latency.svg)
 
 The charts are drawn by [draw_latency_chart.py](../scripts/draw_latency_chart.py) from the numbers below.
+
+## Update: three changes and what they measured
+
+The analysis below was taken **before** these three changes. Measured afterwards on the same deployment with the same tools:
+
+| Measure | Before | After |
+|---|---|---|
+| Governed turn in the orchestrator, warm p50 / p95 | 7.5 / 8.7 s | 4.9 / 6.5 s |
+| Context load (`durable_load`) p50 | 1.75 s, growing 47 ms per turn | 0.07 s, flat (slope -2 ms per turn) |
+| Screening stage p50 | 1.06 s | 0.15 s |
+| Benchmark, speech ready p50 | 9.5 s | 6.7 s |
+| Demo button, first guide audio | 33.7 s (1 of 3 runs completed) | 8.2, 11.1 and 15.8 s (3 of 3 completed) |
+| Demo button, opening disclosure | 14.4 s | 6.0, 6.8 and 8.9 s |
+| Old Voice mode, for reference | | first audio 10.5 to 12.2 s, opening 7.9 s |
+
+What changed, and where:
+
+1. **One audit record is read, not the history.** `_explanation` reads the response's own record directly
+   (`read_response` in [store.py](../src/governedgraph/explainability/store.py)); it no longer lists and downloads every audit
+   record the member has. This is what removed about 1.7 s, and the per-turn growth.
+2. **Screening starts while the context loads.** [prescreen.py](../src/governedgraph/orchestrator/prescreen.py) starts the Prompt
+   Shields check of the current message right after the member is authorized, and screens all history batches in parallel as soon
+   as the history is loaded, instead of one batch after another. The workflow's first step still takes these results before the
+   intent agent or any model sees the message, a blocked or failed check fails closed as before, and a message or history that
+   differs from what was screened early is screened again directly.
+3. **The demo relay streams.** [agent_stream.py](../src/governedgraph/voice/agent_stream.py) sends the guide's audio to the page in
+   pieces as it is generated (the first after 0.4 s of speech, then 1 s pieces), with the transcript text and the turn evidence as
+   they arrive. The opening disclosure streams too.
+
+Things to know:
+
+- **A first benchmark right after the deployment had 7 of 20 turns fall back to a human advisor after about 16 s**, with the
+  member-values call timing out and no model call made. A rerun about ten minutes later had none, and quality was 17 of 20 (16 of 20
+  before). I did not establish the cause; it looked like a post-deployment transient, but I cannot rule out a link to the change.
+- **Run-to-run variation is large.** One of the three demo runs reached first audio at 15.8 s because that turn's governed step took
+  about 13 s. Three runs show the direction, not a distribution.
+- **Not changed:** forwarding an 8.7 s recording to the agent still takes about 2.5 s (it is paced at four times real speed),
+  the second model call (review) is still there, and the customer's conversation memory still lives in the Foundry Conversations API.
+- **More parallel Content Safety calls:** a turn with a long retained history now issues its history batches at once, up to about
+  four at the same time. A duplicate or already-closed request also wastes its early screening call.
+- **An interrupted reply** is no longer withheld in full: audio already sent to the page stays sent, like a speaker who is cut off.
 
 ## The three flows
 
@@ -58,7 +99,7 @@ Inside the orchestrator, one turn on the new deployment logged: topic and route 
 writer model call (about 3.2 s), then concepts, verdict and answer-quality checks (about 0.5 s), then delivery. These steps run in
 the same orchestrator in both versions.
 
-## The governed turn, step by step
+## The governed turn, step by step (before the changes)
 
 ![One governed turn](img/governed-turn-breakdown.svg)
 
@@ -99,7 +140,7 @@ to the total; the traced turn is the additive view.
 - The two deployments do not do identical work: the old one made fewer model calls and often skipped the review. I did not find out
   why, so the old deployment's 8.0 s is not a like-for-like baseline.
 
-## Why loading the context takes about 2 s
+## Why loading the context took about 2 s (fixed, see above)
 
 The traced turn made 172 storage calls before its workflow started, and storage was busy for 1.4 s of the 1.9 s load. Each call is
 fast (about 8 to 10 ms in the same region); there are just far too many, one after another.
