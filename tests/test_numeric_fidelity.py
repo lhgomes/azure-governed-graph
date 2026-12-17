@@ -35,3 +35,31 @@ def test_unknown_placeholder_fails_closed():
 def test_sentence_punctuation_is_not_part_of_a_figure():
     v = MemberValues("M", [MemberValue("cap", "x", 301550.0, "EUR", "sys", "RUN-1", "2026-10-01", "EUR 301,550")])
     assert numeric_fidelity.check("Your capital is EUR 301,550.", v, []).passed
+
+
+APPROVED = [("The fund moves existing pension entitlements into the new contract. The statutory transition period ends on "
+             "1 January 2028. A fee of EUR 25 applies, and 12% of cases need a second review.")]
+
+
+def test_a_figure_the_approved_passage_writes_the_same_way_may_be_written_by_the_model():
+    for text in ("The transition period ends on 1 January 2028.", "It ends in 2028.", "A fee of EUR 25 applies.",
+                 "About 12% of cases need a second review.", "Step 1: read the letter."):
+        assert numeric_fidelity.untraceable_literals(text, APPROVED) == [], text
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("The transition period ends on 1 January 2031.", ["1 January 2031"]),   # an invented date
+    ("It ends in 2031.", ["2031"]),
+    ("A fee of EUR 250 applies.", ["EUR 250"]),
+    ("You receive EUR 1,412.50 a month.", ["EUR 1,412.50 a month"]),               # a member figure written literally
+    ("About 13% of cases need a review.", ["13%"]),
+    ("It takes 1 month.", ["1"]),                                            # a lone digit is not the date it appears in
+    ("It takes 28 days.", ["28"]),
+])
+def test_any_other_number_stays_blocked_even_when_approved_content_has_figures(text, expected):
+    assert numeric_fidelity.untraceable_literals(text, APPROVED) == expected
+
+
+def test_nothing_is_allowed_without_approved_content():
+    assert numeric_fidelity.untraceable_literals("It ends on 1 January 2028.", []) == ["1 January 2028"]
+    assert numeric_fidelity.untraceable_literals("No figures here, and placeholders are removed first.", []) == []

@@ -264,6 +264,23 @@ unchanged. Context-requesting task fallbacks remain unresolved acknowledgments;
 optional feedback never adds a competing question. Treating clarification as an
 answered explanation or asking for the whole letter instead is rejected.
 
+**IMP-FIGURES-FROM-APPROVED-CONTENT-2026-12-17 (B2, B3, B7):** a blanket "any digit in
+a model draft blocks the answer" refused correct explanations that quote an
+approved passage (the invaren answer, which states the approved transition date).
+Decision: a literal number in a draft is allowed only as a whole figure that the
+approved content retrieved for the turn writes the same way, or as the year of a
+date such an approved passage gives (`numeric_fidelity.untraceable_literals`).
+Used by the contract check and by the first output-gate check. Everything else
+stays blocked: invented figures, a digit that only sits inside a longer approved
+figure, member values written literally (they reach an answer only as bound
+placeholders), and any figure when no approved content was retrieved. The final
+numeric-fidelity gate, the steering gate and the answer review are unchanged, and
+the Counsellor and repair instructions now say the same. Alternatives rejected:
+allowing general numbers the model knows (breaks grounding and B2); keeping the
+blanket block and changing the content instead (leaves every future passage
+exposed to the same refusal). Boundary served: B2 stays enforced by code against
+the approved sources, not by the model's obedience.
+
 **IMP-OUTCOME-ANSWER-QUALITY (B4, B5, B9):** replace the punctuation test for
 ordinary feedback offers with a separate, optional Decision 1.1 assessment of
 the current question and checked reply. A confident `ANSWERED` is required;

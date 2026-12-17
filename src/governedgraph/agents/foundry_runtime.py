@@ -363,8 +363,9 @@ class FoundryComposer:
                 "explained in those parts, including a one-fact source answer. Never use a yes/no clarity "
                 "check or an offer of help. The host includes this component only when the selected "
                 "strategy requires teach-back; do not put it in explanation_parts as well. "
-                "Use no literal digits, including source dates or list numbering. Use only supplied "
-                "official value/as-of placeholders for figures; do not reconstruct figures from the "
+                "Write a figure or date about the member only as a supplied official value/as-of placeholder. "
+                "A general figure or date may be written only exactly as an authorized source writes it, as a "
+                "whole; use no other digits, including list numbering, and do not reconstruct figures from the "
                 "rejected draft or conversation history. "
                 'Return only "explanation_parts", "content_ids" and "meaning_check_question"; preserve placeholders exactly.'
             )},

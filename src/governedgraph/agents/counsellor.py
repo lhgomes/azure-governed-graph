@@ -677,9 +677,9 @@ class Counsellor:
             return ""
 
     def _contract_breach(self, text: str) -> str | None:
-        """What a model draft breaks before binding: a literal figure."""
+        """What a model draft breaks before binding: a number that no approved passage writes the same way."""
         unbound = re.sub(r"\{\{(?:value|asof):[^{}]+\}\}", "", text)
-        if re.search(r"\d", numeric_fidelity.ORDINAL.sub("", unbound)):
+        if numeric_fidelity.untraceable_literals(unbound, self.tools.trace.content_texts):
             log.warning("model_placeholder_contract_blocked", extra={"journey_id": self.journey.journey_id})
             self.tools.trace.note("output_gate", "blocked", ["placeholder_contract"])
             self._numeric_block()
@@ -697,7 +697,7 @@ class Counsellor:
             if numeric:
                 self._numeric_block()
 
-        if not numeric_fidelity.check(candidate, None, []).passed:
+        if not numeric_fidelity.check(candidate, None, trace.content_texts).passed:
             log.warning("unbound_figure_blocked", extra={"journey_id": journey_id})
             trace.note("output_gate", "blocked", ["unbound_figure"])
             self._numeric_block()
