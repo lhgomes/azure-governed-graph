@@ -36,6 +36,20 @@ class Connection:
     def __init__(self, *events, after_audio=()):
         self.events, self.appended, self.after_audio = list(events), [], list(after_audio)
         self.input_audio_buffer = SimpleNamespace(append=self._append)
+        self.items, self.updates, self.responses = [], [], []
+        self.conversation = SimpleNamespace(item=SimpleNamespace(create=self._create))
+        self.response = SimpleNamespace(create=self._respond)
+        self.session = SimpleNamespace(update=self._update)
+
+    async def _create(self, *, item):
+        self.items.append(item)
+
+    async def _respond(self):
+        self.responses.append(1)
+        self.events, self.after_audio = self.events + self.after_audio, []
+
+    async def _update(self, *, session):
+        self.updates.append(session)
 
     async def _append(self, *, audio):
         self.appended.append(audio)
@@ -239,11 +253,47 @@ def test_a_failed_persona_agent_or_a_presenter_takeover_stops_without_a_member_t
     assert (ended_by, delivered, actor.said) == ("takeover", [], [])
 
 
-def test_each_voice_persona_has_its_own_agent_name_and_the_default_keeps_the_original():
-    assert agent_session.agent_name() == "gg-voice" and agent_session.agent_name("kees-return") == "gg-voice-kees-return"
+def test_a_typed_member_message_is_answered_like_a_transcribed_one_and_silence_can_be_lengthened():
+    connection = Connection(*spoken("Disclosure."), after_audio=spoken("The explanation.", progress={"state": "resolved"}))
+
+    async def run():
+        session = AgentSession(connection)
+        await session.opening(timeout=2)
+        reply = await session.say_text("Explain my letter", timeout=2)
+        await session.end_of_speech(1000)
+        return reply
+    reply = asyncio.run(run())
+    assert reply.text == "The explanation." and reply.progress == {"state": "resolved"} and reply.heard == ""
+    assert connection.items == [{"type": "message", "role": "user",
+                                 "content": [{"type": "input_text", "text": "Explain my letter"}]}]
+    assert connection.responses == [1]
+    assert connection.updates[0]["audio"]["input"]["turn_detection"]["silence_duration_ms"] == 1000
 
 
-def test_a_demo_persona_is_served_by_its_own_voice_agent_and_the_journey_is_audited(monkeypatch, sample_simulations):
+def test_a_chat_persona_sends_its_text_not_its_audio_to_the_agent():
+    from governedgraph.agents.live_persona import PersonaTurn
+
+    connection = Connection(*spoken("Disclosure."), after_audio=spoken("The explanation.", progress={"state": "resolved"}))
+    live = ScriptedLive(PersonaTurn("Explain my letter"), PersonaTurn("Thank you", done=True))
+
+    async def run():
+        from governedgraph.voice.agent_persona import run_persona
+        session = AgentSession(connection)
+        await session.opening(timeout=2)
+
+        async def nothing(*args):
+            return None
+
+        async def deliver(reply):
+            return None
+        return await run_persona(session, deliver, Actor(), live, play=nothing, thinking=lambda: nothing(),
+                                 takeover=lambda: False, typed=True)
+    ended_by, closed, seconds = asyncio.run(run())
+    assert (ended_by, closed, len(seconds)) == ("persona", True, 1)
+    assert connection.appended == [] and connection.items[0]["content"][0]["text"] == "Explain my letter"
+
+
+def test_a_demo_persona_is_served_by_the_one_guide_voice_agent_and_the_journey_is_audited(monkeypatch, sample_simulations):
     from contextlib import asynccontextmanager
 
     from governedgraph.agents.live_persona import PersonaTurn
@@ -296,7 +346,9 @@ def test_a_demo_persona_is_served_by_its_own_voice_agent_and_the_journey_is_audi
         client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
         await presenter.serve_agent(socket, object(), client, simulation.member_ref, "token", simulation=simulation, live=live)
     asyncio.run(run())
-    assert opened[0]["agent_name"] == "gg-voice-annelies" and voices == [simulation.card().voice]
+    assert opened[0]["agent_name"] == "gg-voice" and opened[0]["structured_inputs"] == {"simulation_id": "annelies"}
+    assert voices == [simulation.card().voice]
+    assert connection.updates[0]["audio"]["input"]["turn_detection"]["silence_duration_ms"] == 1000
     kinds = [item["kind"] for item in socket.sent if isinstance(item, dict)]
     assert kinds.index("progress") < kinds.index("session_ended") < kinds.index("complete")
     spoken_by = [(item["role"], item["text"]) for item in socket.sent if isinstance(item, dict) and item["kind"] == "audio"]
@@ -316,12 +368,3 @@ def test_an_interrupted_answer_is_dropped_and_an_input_that_never_gets_one_does_
     reply = asyncio.run(AgentSession(connection).say(PCM, timeout=2))
     assert reply.text == "The explanation." and reply.pcm == PCM and reply.responses == 1
     assert reply.heard == "Good afternoon. Explain my letter"
-
-
-def test_persona_voice_agents_wait_longer_for_the_end_of_speech_than_the_default():
-    from scripts import voice_agent
-
-    def silence(definition):
-        return definition.as_dict()["audio"]["input"]["turn_detection"]["silence_duration_ms"]
-    assert silence(voice_agent.voice_definition("1")) == 500
-    assert silence(voice_agent.voice_definition("1", silence_ms=voice_agent.PERSONA_SILENCE_MS)) == 1000

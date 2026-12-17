@@ -4,8 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import time
-from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -416,119 +414,13 @@ def test_member_bearer_sends_mapping_only_to_internal_issuer(monkeypatch):
     assert seen[0].headers["authorization"] == "Bearer runtime-application-token"
 
 
-@pytest.mark.parametrize("simulation_id", ["joost", "samira", "adversarial"])
-def test_live_simulation_binds_member_channel_accessibility_and_protective_outcomes(
+@pytest.mark.parametrize("simulation_id", [
+    f"{persona}{suffix}" for persona in ("annelies", "joost", "samira", "kees", "adversarial", "daan")
+    for suffix in ("", "-return")])
+def test_demo_persona_is_served_by_the_engine_with_its_member_accessibility_language_and_protective_outcome(
         host, monkeypatch, simulation_id):
-    import azure.identity.aio
-
-    simulation = select_simulation(simulation_id)
-    frames, requests, issued, playback_ids = [], [], [], []
-
-    class Authenticator:
-        def verify(self, token):
-            prefix = "memory-only-"
-            if not token.startswith(prefix) or token[len(prefix):] not in domain.demo()["trace_members"]:
-                raise jwt.InvalidTokenError("unapproved synthetic token")
-            return MemberIdentity(token[len(prefix):], True)
-
-    monkeypatch.setattr(api, "member_authenticator", Authenticator())
-
-    class Credential:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
-    async def bearer(credential, client, *, member_ref):
-        issued.append(member_ref)
-        return "memory-only-" + member_ref
-
-    @asynccontextmanager
-    async def speech(*args, **kwargs):
-        class ActorSpeech(Speech):
-            async def transcribe(self, pcm):
-                if simulation.channel == "chat":
-                    pytest.fail("narrated chat was incorrectly sent through speech recognition")
-                return await super().transcribe(pcm)
-
-        yield ActorSpeech([simulation.opening])
-
-    original_client = httpx.AsyncClient
-
-    async def record(request):
-        requests.append(request)
-
-    class FakeLive:
-        def __init__(self, card):
-            self.card, self.turns = card, 0
-
-        async def next_turn(self, guide_text):
-            self.turns += 1
-            return PersonaTurn(self.card.opening) if self.turns == 1 else PersonaTurn(FAREWELL, True)
-
-    monkeypatch.setattr(presenter, "connect_live_persona", FakeLive)
-    monkeypatch.setattr(presenter, "member_bearer", bearer)
-    monkeypatch.setattr(azure.identity.aio, "ManagedIdentityCredential", lambda **kwargs: Credential())
-    monkeypatch.setattr(presenter, "open_speech", speech)
-    monkeypatch.setattr("governedgraph.voice.warmup.warm_runtime", lambda: None)
-    monkeypatch.setattr(presenter.httpx, "AsyncClient", lambda **kwargs: original_client(
-        transport=host.transport, event_hooks={"request": [record]}, **kwargs))
-    for key in ("AZURE_CLIENT_ID", "AZURE_VOICE_LIVE_ENDPOINT", "GOVERNEDGRAPH_ORCHESTRATOR_URL"):
-        monkeypatch.setenv(key, "https://synthetic/")
-
-    class Socket:
-        first = True
-
-        async def receive_json(self):
-            if self.first:
-                self.first = False
-                return {"mode": "simulator", "simulation_id": simulation_id}
-            return {"kind": "played", "id": playback_ids.pop(0)}
-
-        async def send_json(self, frame):
-            frames.append(frame)
-            if frame["kind"] == "audio":
-                playback_ids.append(frame["id"])
-
-        async def send_bytes(self, pcm):
-            assert pcm == b"\0\0"
-
-    asyncio.run(presenter.serve(Socket(), {"exp": time.time() + 300}))
-    assert issued == [simulation.member_ref]
-    assert json.loads(requests[0].content) == {
-        "channel": simulation.channel, "accessibility_mode": simulation.accessibility_mode,
-        "language": simulation.card().language,
-    }
-    assert requests[-1].url.path == f"/members/{simulation.member_ref}/explainability-report"
-    assert all(request.headers["authorization"] == "Bearer memory-only-" + simulation.member_ref
-               for request in requests)
-    bodies = [json.loads(request.content) for request in requests[1:-1]]
-    for body in bodies:
-        # A playback confirmation carries only the opaque delivered-response reference, never member content.
-        assert set(body) in ({"utterance"}, {"utterance", "playback_response_id"})
-        assert "playback_response_id" not in body or body["utterance"] == ""
-    utterances = [body["utterance"] for body in bodies if "playback_response_id" not in body]
-    audio_frames = [frame for frame in frames if frame["kind"] == "audio"]
-    assert audio_frames[0]["role"] == "counsellor" and audio_frames[0]["text"] == DISCLOSURE
-    assert audio_frames[1]["role"] == "persona" and audio_frames[1]["text"] == simulation.opening
-    assert not any(frame["kind"] == "caption" and frame.get("role") == "member" for frame in frames)
-    assert frames[-1]["audit_written"] is True and frames[-1]["numeric_fidelity"] is True
-    assert "memory-only-" not in json.dumps(frames)
-    if simulation_id in ("kees", "adversarial"):
-        assert frames[-1]["state"] == "escalation_requested"
-        assert frames[-1]["session_ended"] is False
-        assert all(agent.tools.values_client.get.call_count == 0 for agent in host.created)
-    else:
-        assert audio_frames[-1]["role"] == "persona" and audio_frames[-1]["text"] == FAREWELL
-        assert frames[-2] == {"kind": "session_ended"} and frames[-1]["session_ended"] is True
-        assert frames[-1]["ended_by"] == "persona"
-        assert utterances == [simulation.opening]
-
-
-@pytest.mark.parametrize("simulation_id", ["annelies", "annelies-return", "kees", "kees-return"])
-def test_voice_persona_engine_binds_member_accessibility_contact_type_and_language(host, monkeypatch, simulation_id):
-    """Voice personas are served by their own voice agent; the engine version it pins binds the persona's member."""
+    """Every demo persona, voice or chat, talks to the one guide voice agent; the engine binds the persona's synthetic
+    member, accessibility mode, contact type and language, and the governed journey decides the outcome."""
     from test_voice_conversation_engine import Transport, _dev_environment
 
     from governedgraph.voice import dev_member_binding
@@ -554,18 +446,18 @@ def test_voice_persona_engine_binds_member_accessibility_contact_type_and_langua
     monkeypatch.setattr(api, "member_authenticator", Authenticator())
     monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
     _dev_environment(monkeypatch)
+    transport = Transport()
 
     async def scenario():
         client = httpx.AsyncClient(base_url="https://synthetic/", transport=host.transport,
                                    event_hooks={"request": [record]})
         engine = GovernedConversationEngine(client, dev_member_binding.DevIssuerMemberBinding(
-            object(), httpx.AsyncClient(), simulation_id=simulation_id))
-        transport = Transport()
-        await engine.start(transport, "1.0", {"member_ref": "MBR-claimed-by-caller"})
+            object(), httpx.AsyncClient()), emit_progress=True)
+        await engine.start(transport, "1.0", {"member_ref": "MBR-claimed-by-caller",
+                                              "inputs": {"simulation_id": simulation_id}})
         await engine.accepted(transport, transport.kinds("created")[0][1])
         await engine.message(transport, "i1", simulation.opening)
         await engine.idle(transport)
-        assert transport.kinds("done"), "the persona's opening was not answered"
     asyncio.run(scenario())
     assert json.loads(requests[0].content) == {
         "channel": "voice", "accessibility_mode": simulation.accessibility_mode,
@@ -575,3 +467,8 @@ def test_voice_persona_engine_binds_member_accessibility_contact_type_and_langua
     assert all(jwt.decode(request.headers["authorization"].removeprefix("Bearer "), options={"verify_signature": False},
                           algorithms=["HS256"])["member"] == simulation.member_ref for request in requests)
     assert json.loads(requests[1].content) == {"utterance": simulation.opening}
+    progress = transport.kinds("data_done")[-1][2]
+    assert progress["audit_status"] == "committed"
+    if simulation_id in ("kees", "adversarial"):
+        assert progress["state"] == "escalation_requested" and progress["escalated"] is True
+        assert all(agent.tools.values_client.get.call_count == 0 for agent in host.created)

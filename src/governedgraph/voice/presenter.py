@@ -27,7 +27,7 @@ from governedgraph.agents.live_persona import connect_live_persona
 from governedgraph.agents.persona_simulator import ScriptedPersona
 from governedgraph.agents.counsellor import DISCLOSURE, TEMPLATES
 from governedgraph.voice.access import COOKIE, enabled, verify
-from governedgraph.voice.agent_session import AgentSession, agent_name
+from governedgraph.voice.agent_session import AGENT_NAME, AgentSession
 from governedgraph.voice.azure_voice import open_counsellor_speech as open_speech
 from governedgraph.voice.hosted import VoiceScriptRequest
 from governedgraph.voice.member_issuer_client import member_bearer
@@ -458,6 +458,10 @@ async def run_chat_turns(socket: WebSocket, bridge: VoiceBridge, audio: SocketAu
     return False
 
 
+# Synthetic speech pauses between sentences for longer than the agent's default; it must still count as one input.
+PERSONA_END_OF_SPEECH_MS = 1000
+
+
 async def _presenter_turns(session: AgentSession, audio: SocketAudio, deliver, socket: WebSocket,
                            seconds: list[float]) -> None:
     for _ in range(8):
@@ -482,11 +486,35 @@ async def _presenter_turns(session: AgentSession, audio: SocketAudio, deliver, s
             break
 
 
+async def _chat_turns(session: AgentSession, deliver, socket: WebSocket, seconds: list[float],
+                      progress: list[dict]) -> bool:
+    """The presenter types as a chat persona's member; returns whether the member ended the conversation."""
+    for _ in range(16):
+        journey_id = progress[-1]["journey_id"] if progress else ""
+        await socket.send_json({"kind": "chat_ready", "journey_id": journey_id})
+        message = await receive_chat_message(socket, journey_id)
+        if message.kind == "takeover":
+            continue
+        if message.kind == "end":
+            return True
+        if message.kind == "feedback":
+            continue
+        await socket.send_json({"kind": "thinking"})
+        reply = await session.say_text("I want a human advisor" if message.kind == "handover" else message.text)
+        seconds.append(reply.seconds)
+        await deliver(reply)
+        if reply.progress is not None and reply.progress.get("escalated"):
+            await socket.send_json({"kind": "chat_complete", "state": reply.progress.get("state", "")})
+            return False
+    return False
+
+
 async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient, member_ref: str, token: str, *,
                       simulation=None, live=None) -> None:
     """The company side is the Foundry voice agent; the page's microphone, or a live demo persona, is the member.
 
-    The server only relays audio and evidence. With a persona, its own voice agent is bound to the persona's member.
+    The server only relays audio, typed chat and evidence; it never writes the guide's words. The persona to play is
+    passed as a structured input, which the gg-dev member stand-in behind the agent turns into that persona's member.
     """
     from contextlib import AsyncExitStack
 
@@ -515,19 +543,25 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
                 os.environ["AZURE_VOICE_LIVE_ENDPOINT"], simulation.card().voice, credential=credential))
             actor = CaptionedSpeech(speech, audio, "persona")
         connection = await stack.enter_async_context(project.voice_agents.realtime.connect(
-            agent_name=agent_name(simulation.simulation_id if simulation else None), agent_session_id=uuid4().hex))
+            agent_name=AGENT_NAME, agent_session_id=uuid4().hex,
+            **({"structured_inputs": {"simulation_id": simulation.simulation_id}} if simulation else {})))
         session = AgentSession(connection)
         stack.push_async_callback(session.close)
         await deliver(await session.opening())
+        typed = simulation is not None and simulation.channel == "chat"
+        if live is not None and not typed:
+            await session.end_of_speech(PERSONA_END_OF_SPEECH_MS)
         if live is not None:
             async def thinking() -> None:
                 await socket.send_json({"kind": "thinking"})
 
             ended_by, session_ended, seconds = await run_persona(
-                session, deliver, actor, live, play=audio.play, thinking=thinking, takeover=lambda: audio.takeover_requested)
+                session, deliver, actor, live, play=audio.play, thinking=thinking, takeover=lambda: audio.takeover_requested, typed=typed)
             if ended_by == "takeover":
                 await socket.send_json({"kind": "takeover_ready", "channel": simulation.channel})
-        if live is None or ended_by == "takeover":
+        if typed and ended_by == "takeover":
+            session_ended = await _chat_turns(session, deliver, socket, seconds, progress)
+        elif live is None or ended_by == "takeover":
             await _presenter_turns(session, audio, deliver, socket, seconds)
     last = progress[-1] if progress else {}
     journey_id = last.get("journey_id", "")
@@ -585,7 +619,7 @@ async def serve(socket: WebSocket, claims: dict, *, request: SessionRequest | No
                     return
                 live = (await asyncio.to_thread(connect_live_persona, simulation.card())
                         if request.mode == "simulator" and simulation else None)
-                if live is not None and simulation.channel == "voice":
+                if live is not None:
                     async with httpx.AsyncClient(base_url=os.environ["GOVERNEDGRAPH_ORCHESTRATOR_URL"].rstrip("/") + "/",
                                                  timeout=120, follow_redirects=False) as channel:
                         await serve_agent(socket, credential, channel, member_ref, token,

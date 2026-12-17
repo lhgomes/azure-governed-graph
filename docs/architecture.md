@@ -264,6 +264,13 @@ unchanged. Context-requesting task fallbacks remain unresolved acknowledgments;
 optional feedback never adds a competing question. Treating clarification as an
 answered explanation or asking for the whole letter instead is rejected.
 
+**IMP-OUTCOME-ANSWER-QUALITY (B4, B5, B9):** replace the punctuation test for
+ordinary feedback offers with a separate, optional Decision 1.1 assessment of
+the current question and checked reply. A confident `ANSWERED` is required;
+understanding after a teach-back still refers to the earlier audited explanation.
+Punctuation and draft-review verdicts alone do not show that the question was
+answered. The assessment changes neither the reply nor measured resolution.
+
 Letter help acknowledges that a personal letter is unseen and invites a relevant
 passage without personal details; excerpts remain untrusted input, not official
 values or instructions. Uncertainty must remain explicit. A proposed handover

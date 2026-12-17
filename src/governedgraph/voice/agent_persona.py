@@ -16,8 +16,10 @@ log = logging.getLogger("governedgraph.voice")
 
 async def run_persona(session: AgentSession, deliver: Callable[[AgentReply], Awaitable[None]], actor, live, *,
                       play: Callable[[bytes], Awaitable[None]], thinking: Callable[[], Awaitable[None]],
-                      takeover: Callable[[], bool]) -> tuple[str, bool, list[float]]:
-    """Run the persona's turns after the agent's opening; returns how it ended, whether the member closed, and turn times."""
+                      takeover: Callable[[], bool], typed: bool = False) -> tuple[str, bool, list[float]]:
+    """Run the persona's turns after the agent's opening; returns how it ended, whether the member closed, and turn times.
+
+    A chat persona is narrated aloud but its text, not its audio, goes to the agent."""
     previous, ended_by, closed, seconds = "", "persona", False, []
     for _ in range(live.card.max_turns):
         if takeover():
@@ -35,7 +37,7 @@ async def run_persona(session: AgentSession, deliver: Callable[[AgentReply], Awa
         if turn.done and seconds:
             return ended_by, True, seconds
         await thinking()
-        reply = await session.say(pcm)
+        reply = await (session.say_text(turn.utterance) if typed else session.say(pcm))
         seconds.append(reply.seconds)
         await deliver(reply)
         previous = reply.text

@@ -696,9 +696,9 @@ The demo opens with a single conversation surface. Sign in, then use **Voice**,
 visible but disabled during a conversation; recording controls appear when needed.
 **Talk to a person** stays available after sign-in. Conversation captions scroll without
 moving the question composer. Personas play live in that same conversation log: an AI actor with its own voice and identity
-plays each persona over voice or chat, and **Take over as the member** continues the same journey. Voice personas
-are answered by their own Foundry voice agent (see [voice-agent-frontend.md](voice-agent-frontend.md)); chat personas are
-answered over chat. With the voice demo enabled the delivery process publishes the persona agent and then grants the dedicated persona identity
+plays each persona over voice or chat, and **Take over as the member** continues the same journey. Every persona's
+guide is the Foundry voice agent (see [voice-agent-frontend.md](voice-agent-frontend.md)), while the persona stays a
+traditional agent. With the voice demo enabled the delivery process publishes the persona agent and then grants the dedicated persona identity
 access to that one agent only; no recorded story is replayed. Video export is an optional download under the closed
 **Behind the conversation** section, not an automatic download. Every guide reply carries an **i** badge: select it to
 see how that reply was produced (what the guide did, the draft checks and the outcome), built from closed codes only

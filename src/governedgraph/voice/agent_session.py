@@ -16,9 +16,6 @@ from governedgraph.voice.voice_live_bridge import PCM_RATE, VoiceError, validate
 AGENT_NAME = "gg-voice"
 
 
-def agent_name(simulation_id: str | None = None) -> str:
-    """The voice agent whose pinned engine version serves the demo persona's synthetic member, else the default one."""
-    return f"{AGENT_NAME}-{simulation_id}" if simulation_id else AGENT_NAME
 CHUNK_BYTES = PCM_RATE // 5 * 2  # 200 ms of PCM16 mono
 TRAILING_SILENCE_SECONDS = 1.2
 SETTLE_SECONDS = 1.5
@@ -126,6 +123,18 @@ class AgentSession:
     async def opening(self, *, timeout: float = 120) -> AgentReply:
         """The engine speaks the approved AI disclosure as soon as the session is ready."""
         return await self.listen(timeout=timeout)
+
+    async def end_of_speech(self, silence_ms: int) -> None:
+        """Wait longer before treating speech as finished: synthetic speech pauses between sentences."""
+        await self.connection.session.update(session={"type": "realtime", "audio": {"input": {"turn_detection": {
+            "type": "server_vad", "threshold": 0.5, "prefix_padding_ms": 300, "silence_duration_ms": silence_ms}}}})
+
+    async def say_text(self, text: str, *, timeout: float = 120) -> AgentReply:
+        """A typed member message, for chat: the engine answers it exactly like a transcribed one."""
+        await self.connection.conversation.item.create(item={
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]})
+        await self.connection.response.create()
+        return await self.listen(timeout=timeout, expect_inputs=1)
 
     async def say(self, pcm: bytes, *, timeout: float = 120) -> AgentReply:
         validate_pcm(pcm)

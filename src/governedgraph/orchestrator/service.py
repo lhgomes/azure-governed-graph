@@ -283,7 +283,7 @@ class OrchestratorService:
         return DecisionContext(journey.state.value, intent, None, journey.response_language, previous)
 
     def _offer_outcome(self, counsellor: Counsellor, result: TurnResult,
-                       record: JourneyRecord) -> OutcomeOffer | None:
+                       record: JourneyRecord, utterance: str) -> OutcomeOffer | None:
         # Explicitly scoped to synthetic Azure gg-dev; other environments fail closed.
         if (os.getenv("AZURE_ENV_NAME") != "gg-dev"
                 or os.getenv("GOVERNEDGRAPH_ENABLE_OUTCOME_CHECK") != "true"):
@@ -292,7 +292,7 @@ class OrchestratorService:
         from governedgraph.guardrails.numeric_fidelity import check
 
         audit = counsellor.tools.trace.audit_record
-        if (audit is None or result.escalated or result.state == State.COMPREHENSION_CHECK.value or "?" in result.text
+        if (audit is None or result.escalated or result.state == State.COMPREHENSION_CHECK.value
                 or result.audit_status not in {"committed", "queued"}):
             return None
         looked_back = (audit.response_kind == "acknowledgment"
@@ -312,6 +312,24 @@ class OrchestratorService:
             )
         if audit.response_kind != "explanation":
             return None
+        if not looked_back:
+            from governedgraph.agents.decision_agents import assess_answer_quality
+            from governedgraph.agents.decision_model import DecisionModelUnavailable
+
+            tools = counsellor.tools
+            try:
+                decision = assess_answer_quality(tools, utterance, result.text) or "UNCERTAIN"
+            except DecisionModelUnavailable as error:
+                log.warning("outcome_answer_quality_unavailable", extra={
+                    "journey_id": record.journey.journey_id, "error_type": type(error).__name__})
+                decision = "UNAVAILABLE"
+            result.stage_ms.update(tools.trace.stage_ms)
+            result.model_rounds = tools.trace.model_rounds
+            result.turn_trace = list(tools.trace.turn_trace)
+            emit("outcome_answer_quality", event_id=f"{audit.response_id}:answer-quality",
+                 journey_id=record.journey.journey_id, agent_name="microsoft-decision-1.1", decision=decision)
+            if decision != "ANSWERED":
+                return None
         try:
             vocabulary = domain.vocabulary()
             language = counsellor.journey.response_language
@@ -539,7 +557,7 @@ class OrchestratorService:
             result = counsellor.handle(utterance)
             self._link_intent_event(journey, followed, count)
             answer_text = result.text  # before the optional feedback prompt is appended
-            offer = self._offer_outcome(counsellor, result, record)
+            offer = self._offer_outcome(counsellor, result, record, utterance)
             result.stage_ms["durable_load"] = (loaded - started) * 1000
             return _Handled(result, counsellor, offer, answer_text, counsellor.tools.trace.escalations)
         except Exception as error:

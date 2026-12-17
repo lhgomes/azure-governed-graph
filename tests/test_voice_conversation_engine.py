@@ -326,9 +326,14 @@ def test_progress_evidence_is_emitted_only_when_asked_and_never_repeats_the_repl
     asyncio.run(run())
 
 
-def test_b7_a_persona_engine_version_binds_only_the_persona_member_never_the_caller_choice(monkeypatch, sample_simulations):
+def test_b7_dev_binding_takes_only_a_known_synthetic_persona_from_the_caller_never_a_claimed_member(monkeypatch,
+                                                                                                  sample_simulations):
+    import pytest
+
     from governedgraph.voice import dev_member_binding
+    from governedgraph.voice.dev_member_binding import persona_id
     from governedgraph.voice.simulations import select_simulation
+    from governedgraph.voice.voice_live_bridge import VoiceError
 
     _dev_environment(monkeypatch)
     wanted = select_simulation("kees-return")
@@ -339,15 +344,20 @@ def test_b7_a_persona_engine_version_binds_only_the_persona_member_never_the_cal
         return _synthetic_token(4102444800)
 
     monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
+    assert persona_id({"structured_inputs": {"simulation_id": "kees-return"}}) == "kees-return"
+    assert persona_id({"a": {"b": {"c": {"d": {"simulation_id": "too-deep"}}}}}) is None and persona_id(None) is None
 
     async def run():
-        binding = dev_member_binding.DevIssuerMemberBinding(object(), httpx.AsyncClient(), simulation_id="kees-return")
-        member = await binding.authenticate({"member_ref": "MBR-claimed-by-caller"})
+        binding = dev_member_binding.DevIssuerMemberBinding(object(), httpx.AsyncClient())
+        member = await binding.authenticate({"member_ref": "MBR-claimed-by-caller",
+                                             "inputs": {"simulation_id": "kees-return"}})
         assert requested == [{"member_ref": wanted.member_ref}]
         assert (member.accessibility_mode, member.contact_type, member.language) == (
             wanted.accessibility_mode, wanted.contact_type, wanted.card().language)
+        with pytest.raises(VoiceError):
+            await binding.authenticate({"simulation_id": "not-a-persona"})
+        assert len(requested) == 1
         _, _, orchestrator = await session(binding=binding)
         started = [body for path, _, body in orchestrator.requests if path == "/journeys"]
-        assert started == [{"channel": "voice", "accessibility_mode": wanted.accessibility_mode,
-                            "contact_type": "second_contact", "language": wanted.card().language}]
+        assert started == [{"channel": "voice", "accessibility_mode": "standard"}]
     asyncio.run(run())
