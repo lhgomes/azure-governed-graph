@@ -1,9 +1,9 @@
 # Foundry voice agent as the frontend
 
-Status: **implemented, unit-tested and deployed on gg-dev with synthetic data; not production-validated.** A live session
-worked end to end on 2026-12-16 (see the observations under [One delivery run](#one-delivery-run)), and its latency was measured
-against the old Voice mode on 2026-12-17 ([Old model against new model: latency](voice-agent-latency.md)). Members cannot be
-served in production until the identity gap below is closed; gg-dev uses the stand-in described under [Member binding](#member-binding).
+Status: **implemented, unit-tested and deployed on a development environment with synthetic data; not production-validated.**
+Members cannot be served in production until the engine can receive a verified end-user identity from the platform; the
+development environment uses the stand-in described under [Member binding](#member-binding). Latency against the old Voice mode
+is reported in [Old model against new model: latency](voice-agent-latency.md).
 
 ## Design
 
@@ -55,7 +55,7 @@ the caller context.
 
 ### gg-dev stand-in
 
-Until Foundry delivers a verified end-user identity (gap 1), [dev_member_binding.py](../src/governedgraph/voice/dev_member_binding.py)
+Until the platform delivers a verified end-user identity to the engine, [dev_member_binding.py](../src/governedgraph/voice/dev_member_binding.py)
 stands in for the missing member identity provider behind the same contract. It is dev-only and refuses to start unless
 `AZURE_ENV_NAME=gg-dev` and `GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING=true`.
 
@@ -87,7 +87,7 @@ and no manual step:
 Network injection can only be chosen when a Foundry account is created, so this is for a new target (`--new`). The agent's
 Entra identity gets no role on any Azure resource.
 
-**Verified before delivery** (Microsoft Learn as of 2026-12-16, the repo, and the delivering subscription):
+**Verified before delivery** (Microsoft Learn as of 2026-12-16 and the repo):
 
 - Injection with platform-managed data resources, no bring-your-own Storage, Search or Cosmos DB, is a supported
   configuration ([networking options](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/networking-options),
@@ -98,41 +98,6 @@ Entra identity gets no role on any Azure resource.
   endpoint protocol and exposes `instance_identity` with `principal_id` and `client_id`.
 - Agent identity tokens carry the identity's application ID in `azp`/`appid` and `idtyp=app`
   ([token claims](https://learn.microsoft.com/en-us/entra/agent-id/agent-token-claims)), which is what the issuer checks.
-- The subscription's only existing virtual network is another 10.33.0.0/16 deployment with no peering, and the new VNet
-  is created by this template, so 10.33.8.0/27 cannot collide; retained subnets that overlap it are rejected.
-- The injected subnet sits in the VNet whose private DNS zone for the Container Apps domain is linked, so the orchestrator and
-  the issuer resolve to their private endpoint; no NSG or firewall is defined on that subnet.
-- `az deployment sub validate` of the real foundation template with the voice agent enabled succeeds in this subscription.
-
-**Observed on a real deployment (2026-12-16, germanywestcentral; Search in swedencentral).** Swedencentral could not
-create a Container Apps environment (`ManagedEnvironmentCapacityHeavyUsageError`, then an environment stuck in `Updating`
-for over two hours) and Germany West Central had no Azure AI Search capacity, so the delivery accepts both regions and keeps
-`search_location` separate. With that, the foundation (network injection, private endpoint, dedicated registry), the engine
-and the voice agent were created and the engine version reached `active`. What a live session then showed:
-
-- The platform accepts `voice_conversation_engine` 1.0.0, the engine starts in the injected subnet, obtains its
-  managed-identity token (its `oid` and `azp` match the registered identity), calls the issuer (`/issue` 200) and starts a
-  journey on the orchestrator (`/journeys` 200). The voice agent then speaks the orchestrator's approved AI disclosure.
-- A caller audio turn works end to end: Voice Live transcribes it, the engine forwards the transcript, the orchestrator
-  answers and the voice agent speaks the checked text. The first answer took about 6 to 9 seconds after the end of speech
-  (orchestrator model time included), which is above the 6 s substantive-audio target and should be measured properly.
-- The issuer answered `404` at first: an ingress with `external: false` is only reachable from inside its own Container
-  Apps environment. It is now `external: true`, which on this environment (public network access disabled) means reachable
-  inside the VNet only, still protected by the Entra application role check. This relaxes the internal-ingress stand-in
-  rule for the dev issuer alone; it is a deliberate, recorded decision.
-- The platform ended the bridge session when the engine declined a second utterance while the first was still being
-  answered: a reply or decline must cover the oldest unanswered input. The engine now answers inputs strictly in order.
-- Only audio, transcripts and structured items cross the voice protocol. The engine's non-spoken `response.output_data.done`
-  item arrives at the client as `response.invocation.delta` with its `delta` object intact, so the dev demo can show the same
-  closed turn evidence (state, strategy, ranked and suspended strategies, arm, audit status, turn trace, outcome offer).
-- Typed input works: a `conversation.item.create` text message followed by `response.create` is answered by the governed
-  engine like a transcript. `session.update` accepts a per-session end-of-speech silence.
-- Not forwarded to the engine: structured inputs and the client's session ID; the client cannot send data items (see "Demo
-  personas").
-
-**Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
-engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
-targets. The delivery fails with a named step if any of these does not hold.
 
 ### Trying it in the demo page
 
@@ -152,7 +117,7 @@ actor voice and sent to the agent as audio; a chat persona's lines are narrated 
 guide's answer comes back as audio and transcript either way, and **Take over as the member** continues on the same agent
 session (speaking for voice personas, typing for chat personas).
 
-The persona's member cannot travel through the voice protocol. Verified on the deployed agent: structured inputs set at
+The persona's member cannot travel through the voice protocol: structured inputs set at
 connect are accepted but not forwarded to a hosted conversation engine (the engine's session start carries no caller
 fields), the realtime client cannot send an application data item (`input_data` is rejected; only text, audio and image),
 and the client's own session ID is not visible to the engine. So the persona is handed over through the gg-dev member
@@ -175,28 +140,3 @@ With `azure-ai-projects` 2.12.0 the client is `AIProjectClient(..., allow_previe
 under `beta`, and 2.12.0 has no `beta.voice_agents.realtime`). Without `allow_preview` the handshake lacks the
 `Foundry-Features: VoiceAgents=V1Preview` opt-in and is refused with 403. Speaking while the disclosure is still playing
 interrupts it, and the engine then repeats the disclosure before answering, so wait for it to finish.
-
-## Gaps to raise with the Foundry product group
-
-Verified against `azure-ai-agentserver-invocations` 1.3.0b1 and Microsoft Learn on 2026-12-15 unless marked unverified.
-
-1. **No authenticated end-user identity for the engine (blocking).** `session.start` carries an optional `caller`
-   mapping, but the SDK rejects credential-like fields in it, and the documentation does not say who populates it or
-   how a verified end-user token can be delegated. Ask for a platform-verified end-user identity or a short-lived
-   on-behalf-of token delivered at `session.start`.
-2. **No playback-complete event.** Only `user.barge_in` and `response.cancelled` (with `heard_text`) exist. We cannot
-   prove the disclosure finished or that an answer was heard, so playback confirmation, answer-feedback and learning
-   stay off on this channel.
-3. **No engine-owned greeting.** The agent `greeting` is static per version, but the disclosure varies by contact
-   type. We use a proactive response and decline input meanwhile. Ask for a dynamic greeting or a way to hold input
-   capture until the engine allows it.
-4. **No non-interruptible response.** The Art. 50 disclosure can be barged in on; we repeat it. Ask for a
-   protected response flag.
-5. **Interim speech for engine-backed agents.** The approved "I'm checking your official figures now" acknowledgement
-   (1 s target) has no supported equivalent; `interim_response` is documented for model-backed agents only.
-6. **Content-free tracing and storage (unverified).** Confirm that `store: false` and voice-pipeline tracing capture no
-   transcripts, and ask for a redaction control.
-7. **Private connectivity.** Outbound virtual network injection must be chosen when the Foundry account is created, so an
-   existing account cannot reach internal-only workloads and an existing deployment must be recreated. Ask for injection
-   on an existing account. Sweden Central and Germany West Central both list voice-based agents and private VNet support.
-8. **Maturity.** The SDK classes are marked experimental and part of the feature is preview.
