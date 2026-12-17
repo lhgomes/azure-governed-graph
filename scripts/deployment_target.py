@@ -173,7 +173,7 @@ def select_target(runner, path: Path, raw: dict, candidate: Inputs, *,
     elif reuse is not None:
         selected = next((index for index, group in enumerate(groups) if group["name"].casefold() == reuse.casefold()), -1)
         if selected < 0:
-            raise DeliveryError("--reuse must name a discovered synthetic GovernedGraph gg-dev group in swedencentral")
+            raise DeliveryError("--reuse must name a discovered synthetic GovernedGraph gg-dev group in the selected region")
     else:
         active = delivery.ROOT / ".azure" / candidate.environment / ".env"
         previous = raw.get("resource_group")

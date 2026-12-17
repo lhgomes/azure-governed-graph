@@ -19,6 +19,8 @@ param embeddingModelName string = 'text-embedding-3-large'
 param embeddingModelVersion string = '1'
 param decisionDeployment string = 'decision-v1'
 param retainedSubnets array = []
+@description('The gg-dev voice agent: a delegated subnet for hosted agents injected into the Foundry account at creation, a private endpoint to it, and a dedicated registry for the engine image.')
+param deployVoiceAgent bool = false
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: resourceGroupName
@@ -32,7 +34,7 @@ var tags = { 'azd-env-name': environmentName, workload: 'gg-journey-graph', data
 module network 'modules/network.bicep' = {
   name: 'network'
   scope: rg
-  params: { location: location, tags: tags, token: token, retainedSubnets: retainedSubnets }
+  params: { location: location, tags: tags, token: token, retainedSubnets: retainedSubnets, deployVoiceAgent: deployVoiceAgent }
 }
 module monitoring 'modules/monitoring.bicep' = {
   name: 'monitoring'
@@ -84,7 +86,25 @@ module ai 'modules/ai.bicep' = {
     decisionDeployment: decisionDeployment
     appInsightsId: monitoring.outputs.appInsightsId
     appInsightsRouting: monitoring.outputs.appInsightsRouting
+    agentSubnetId: network.outputs.agentSubnetId
   }
+}
+module foundryPrivateEndpoint 'modules/foundry-private-endpoint.bicep' = if (deployVoiceAgent) {
+  name: 'foundry-private-endpoint'
+  scope: rg
+  params: {
+    location: location
+    tags: tags
+    token: token
+    accountId: ai.outputs.aiServicesId
+    privateEndpointSubnetId: network.outputs.privateEndpointSubnetId
+    virtualNetworkId: network.outputs.virtualNetworkId
+  }
+}
+module voiceEngineRegistry 'modules/voice-engine-registry.bicep' = if (deployVoiceAgent) {
+  name: 'voice-engine-registry'
+  scope: rg
+  params: { location: location, tags: tags, token: token, projectPrincipalId: ai.outputs.projectPrincipalId }
 }
 module compute 'modules/compute-foundation.bicep' = {
   name: 'compute-foundation'
@@ -142,6 +162,10 @@ module rbac 'modules/rbac.bicep' = {
 }
 output foundation object = {
   token: token
+  voiceEngine: deployVoiceAgent ? {
+    registryName: voiceEngineRegistry!.outputs.registryName
+    environmentDefaultDomain: compute.outputs.environmentDefaultDomain
+  } : {}
   network: {
     virtualNetworkId: network.outputs.virtualNetworkId
     infrastructureSubnetId: network.outputs.infrastructureSubnetId

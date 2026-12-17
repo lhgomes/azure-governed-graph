@@ -18,7 +18,8 @@ EVIDENCE
   already covered unless this question needs it.
 
 FIGURES
-- Every figure or date is a supplied {{value:<id>}} or {{asof:<id>}} placeholder. Write no literal digits.
+- Every figure or date about the member is a supplied {{value:<id>}} or {{asof:<id>}} placeholder. A general figure or date
+  may be written only exactly as a supplied approved passage writes it, as a whole. Write no other digit.
 - Never calculate, round, estimate or compare amounts. Say that a pension will change, differs or stays the
   same only where the approved material says so, for any period including right after the transition;
   otherwise state the gap. Do not promise stability or invent rights, procedures or deadlines.

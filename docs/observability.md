@@ -40,8 +40,11 @@ the writer could not draft, or that fails a host gate, logs `clarification_draft
 `clarification_draft_replaced` (journey ID only) and the approved wording is used.
 Decision throttling uses the existing `model_rate_limited_retry` event and
 per-turn waiting budget; a final failure still emits `decision_model_failed`.
+`outcome_answer_quality` records the closed feedback-eligibility decision for an
+ordinary explanation, including `UNCERTAIN` or `UNAVAILABLE`. It does not record
+the question or answer, and it is not a reported member outcome.
 **Model-call record (gg-dev only).** With `GOVERNEDGRAPH_LOG_LLM_CALLS=true`, which infra sets only for gg-dev,
-each model call emits `llm_call` events with its `journey_id`, a `call_id`, the `kind` (`decision_route`, `decision_topic`, `decision_outcome`, `decision_verdict`, `decision_concepts`, `writer`,
+each model call emits `llm_call` events with its `journey_id`, a `call_id`, the `kind` (`decision_route`, `decision_topic`, `decision_outcome`, `decision_verdict`, `decision_concepts`, `decision_answer_quality`, `writer`,
 `review`, `persona`, `fairness`), the deployment, `part` (`request` or `response`), `chunk`/`chunks` and the
 `text`, plus an `outcome` (`ok`, or the failure domain). Join the parts of one `call_id` in order to read the
 full payload. Headers are never recorded and credential-like text is withheld. This is the one deliberate

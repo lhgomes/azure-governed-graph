@@ -1965,3 +1965,31 @@ def test_b4_a_repaired_answer_that_then_passed_review_keeps_no_question(counsell
     install_responses(monkeypatch, client)
     result = counsellor.handle("Will the transition change what I receive?")
     assert not result.escalated and counsellor.question_store.kept == []
+
+
+def _answer_about_the_transition(counsellor, monkeypatch, draft):
+    counsellor.decision_agents["intent"] = SimpleNamespace(run=lambda *_: IntentDecision(
+        "explanation", "transition_impact_question", "transition_overview"))
+    client = FakeResponses(response(draft, content_ids=("C-001-v1.3",)),
+                           judgments=[review_response(concepts=("rights_transfer",), teach_back_concepts=("rights_transfer",))])
+    install_responses(monkeypatch, client)
+    counsellor.tools.search = pinned_search("C-001-v1.3")
+    return counsellor.handle("Could you explain what invaren means exactly?"), client
+
+
+def test_b2_a_date_the_approved_passage_gives_may_be_stated_and_is_still_traced(counsellor, monkeypatch):
+    """The approved passage says the transition period ends on 1 January 2028: stating it as written is not a breach."""
+    draft = ("The fund moves your existing pension entitlements into the new pension contract. "
+             "The statutory transition period ends on 1 January 2028. What does this conversion mean for your rights?")
+    result, client = _answer_about_the_transition(counsellor, monkeypatch, draft)
+    assert counsellor.tools.trace.composition_source == "foundry" and not result.escalated
+    assert "1 January 2028" in result.text and result.fidelity.passed and len(client.calls) == 1
+
+
+@pytest.mark.parametrize("figure", ["1 January 2031", "EUR 1,412.50", "17 percent and 3%"])
+def test_b2_a_figure_no_approved_passage_gives_is_still_blocked_and_gets_one_repair(counsellor, monkeypatch, figure):
+    draft = (f"The fund moves your existing pension entitlements into the new contract on {figure}. "
+             "What does this conversion mean for your rights?")
+    result, client = _answer_about_the_transition(counsellor, monkeypatch, draft)
+    assert_unanswered(counsellor, result)
+    assert figure not in result.text and len(client.calls) == 2

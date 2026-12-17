@@ -39,7 +39,7 @@ def test_b3_registered_passages_are_approved_in_both_languages_with_the_dev_wate
 
 
 def test_b2_public_source_passages_contain_no_literal_figure_for_the_model_to_restate():
-    # The Counsellor prompt allows no literal digits, so a figure in a passage would be unusable or invite a violation.
+    # Public passages stay figure-free: a figure the writer may restate verbatim would need its own source check.
     for content_id in REGISTER["passages"]:
         for doc in (CORPUS[content_id], CORPUS[pair(content_id)]):
             assert numeric_fidelity.FIGURE.findall(f"{doc.title} {doc.body}") == [], doc.id

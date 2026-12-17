@@ -348,6 +348,9 @@ def test_entra_bootstrap_imports_modules_and_binds_exact_recovery_scope(monkeypa
         "client_id": "admin", "reader_group_id": "reader", "operator_group_id": "operator", "owner_group_id": "owner"})
     monkeypatch.setattr(configure_admin_console, "signed_in_user", lambda: "synthetic-owner")
     monkeypatch.setattr(configure_voice_demo, "configure", lambda *args, **kwargs: {"client_id": "voice"})
+    from scripts import voice_agent
+    monkeypatch.setattr(voice_agent, "publish", lambda runner, inputs, composition, foundation, register: (
+        {"principal_id": "engine-principal", "client_id": "engine-client"}, register("engine-principal")))
     inputs = SimpleNamespace(subscription="selected-subscription", operator_id="approved-operator", environment="gg-dev",
                              naming_seed="synthetic", voice_demo=True)
     security = {key: "synthetic" for key in ("pipelinePrincipalId", "fairnessPrincipalId",
@@ -1769,3 +1772,91 @@ def test_deploy_picks_the_code_only_path_unless_forced_full_or_new(private_deliv
     monkeypatch.setattr(apps_only, "redeploy_images", lambda *_: calls.append("code-only") or None)
     assert deploy.main(["--inputs", str(path), *flags]) == 0
     assert calls == (["code-only", "full"] if expect_redeploy else ["full"])
+
+
+ENGINE_PRINCIPAL, ENGINE_CLIENT = "00000000-0000-0000-0000-0000000000e1", "00000000-0000-0000-0000-0000000000e2"
+ENGINE_BASE = {
+    "subscription": "00000000-0000-0000-0000-000000000001", "naming_seed": "00000000-0000-0000-0000-000000000002",
+    "operator_id": "00000000-0000-0000-0000-000000000003", "on_call_email": "synthetic@example.invalid",
+    "composition": "examples/pension_wtp/deployment.json", "resource_group": "rg-gg-dev-synthetic"}
+
+
+@pytest.mark.parametrize("supplied", [True, False])
+def test_entra_bootstrap_publishes_the_voice_agent_with_the_voice_demo(monkeypatch, supplied):
+    from types import SimpleNamespace
+
+    from governedgraph.strategy_service import provision_auth
+    from scripts import (
+        configure_admin_console, configure_contact_centre, configure_strategy_recovery, configure_voice_demo, voice_agent,
+    )
+    monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", "selected-subscription")
+    registrations = []
+    monkeypatch.setattr(provision_auth, "configure", lambda *args, **kwargs: "exact-api")
+    monkeypatch.setattr(configure_strategy_recovery, "configure", lambda *args, **kwargs: None)
+    monkeypatch.setattr(configure_contact_centre, "configure",
+                        lambda *args, **kwargs: {"client_id": "contact", "audience": "contact"})
+    monkeypatch.setattr(configure_admin_console, "configure", lambda *args, **kwargs: {
+        "client_id": "admin", "reader_group_id": "reader", "operator_group_id": "operator", "owner_group_id": "owner"})
+    monkeypatch.setattr(configure_admin_console, "signed_in_user", lambda: "synthetic-owner")
+    monkeypatch.setattr(configure_voice_demo, "configure",
+                        lambda *args, **kwargs: registrations.append(kwargs.get("engine")) or {"client_id": "voice"})
+
+    def publish(runner, inputs, composition, foundation, register):
+        register("")
+        presenter = register(ENGINE_PRINCIPAL)
+        return {"principal_id": ENGINE_PRINCIPAL, "client_id": ENGINE_CLIENT}, presenter
+    monkeypatch.setattr(voice_agent, "publish", publish)
+    inputs = SimpleNamespace(subscription="selected-subscription", operator_id="approved-operator", environment="gg-dev",
+                             naming_seed="synthetic", voice_demo=supplied)
+    security = {key: "synthetic" for key in ("pipelinePrincipalId", "fairnessPrincipalId",
+                                           "runtimePrincipalId", "adminPrincipalId")}
+    result = bootstrap.entra(inputs, {"security": security, "gateway": {"gatewayUrl": "https://synthetic.invalid"}})
+    assert registrations == ([None, ENGINE_PRINCIPAL] if supplied else [None])
+    assert result.get("voiceEnginePrincipalId") == (ENGINE_PRINCIPAL if supplied else None)
+    assert result.get("voiceEngineClientId") == (ENGINE_CLIENT if supplied else None)
+    assert result["voiceDemoClientId"] == "voice"
+
+
+def test_voice_agent_infrastructure_is_dedicated_and_created_with_the_account():
+    main = (delivery.ROOT / "infra/main.bicep").read_text()
+    assert "param deployVoiceAgent bool = false" in main
+    assert "module voiceEngineRegistry 'modules/voice-engine-registry.bicep' = if (deployVoiceAgent)" in main
+    assert "voiceEngine: deployVoiceAgent ?" in main
+    assert "module foundryPrivateEndpoint 'modules/foundry-private-endpoint.bicep' = if (deployVoiceAgent)" in main
+    endpoint = (delivery.ROOT / "infra/modules/foundry-private-endpoint.bicep").read_text()
+    assert "groupIds: [ 'account' ]" in endpoint and "privatelink.services.ai.azure.com" in endpoint
+    ai = (delivery.ROOT / "infra/modules/ai.bicep").read_text()
+    assert "networkInjections: empty(agentSubnetId) ? null :" in ai and "useMicrosoftManagedNetwork: false" in ai
+    network = (delivery.ROOT / "infra/modules/network.bicep").read_text()
+    assert "deployVoiceAgent ? [" in network and "Microsoft.App/environments" in network
+    assert "[0].id" in network and "subnets[3].id : ''" in network
+    registry = (delivery.ROOT / "infra/modules/voice-engine-registry.bicep").read_text()
+    assert registry.count("roleAssignments@") == 1 and "scope: registry" in registry
+    assert "principalId: projectPrincipalId" in registry
+    module = (delivery.ROOT / "infra/modules/voice-demo.bicep").read_text()
+    assert "var engineEnv = empty(voiceEnginePrincipalId) ? [] :" in module and module.count("roleAssignments@") == 1
+    assert "scope: insights" in module and "3913510d-42f4-4e42-8a64-420c390055eb" in module
+    assert "ingress: { external: true," in module
+    assert "configuration.?voiceEnginePrincipalId ?? ''" in (
+        delivery.ROOT / "examples/pension_wtp/infra/workloads.bicep").read_text()
+
+
+def test_retained_subnets_cannot_take_the_foundry_agent_subnet_or_its_name():
+    base = {"name": "extra", "address_prefix": "10.33.9.0/28"}
+    delivery.check_retained_subnets((base,))
+    for item in ({**base, "address_prefix": "10.33.8.16/28"}, {**base, "address_prefix": "10.33.8.0/24"},
+                 {**base, "name": "foundry-agents"}):
+        with pytest.raises(delivery.DeliveryError):
+            delivery.check_retained_subnets((item,))
+    assert delivery.AGENT_SUBNET in (delivery.ROOT / "infra/modules/network.bicep").read_text()
+
+
+@pytest.mark.parametrize("location,accepted", [("swedencentral", True), ("germanywestcentral", True), ("westeurope", False),
+                                               ("eastus", False)])
+def test_delivery_regions_are_a_closed_reviewed_set(location, accepted):
+    raw = {**ENGINE_BASE, "location": location, "search_location": location}
+    if accepted:
+        assert delivery.Inputs.from_dict(raw).location == location
+    else:
+        with pytest.raises(delivery.DeliveryError, match="only"):
+            delivery.Inputs.from_dict(raw)

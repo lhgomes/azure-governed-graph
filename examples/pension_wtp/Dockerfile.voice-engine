@@ -1,0 +1,17 @@
+ARG FRAMEWORK_RUNTIME
+FROM ${FRAMEWORK_RUNTIME} AS engine-base
+ARG SOURCE_SHA
+LABEL org.opencontainers.image.revision=${SOURCE_SHA}
+ENV PYTHONPATH=/app/src:/app/examples GOVERNEDGRAPH_DATA_DIR=/app/examples/pension_wtp/data
+COPY --chown=10001:10001 examples/pension_wtp/__init__.py ./examples/pension_wtp/__init__.py
+COPY --chown=10001:10001 examples/pension_wtp/data/catalogue ./examples/pension_wtp/data/catalogue
+COPY --chown=10001:10001 examples/pension_wtp/data/content ./examples/pension_wtp/data/content
+COPY --chown=10001:10001 examples/pension_wtp/data/fairness/thresholds_v1.json ./examples/pension_wtp/data/fairness/thresholds_v1.json
+
+FROM engine-base AS simulation-builder
+COPY --chown=10001:10001 examples/pension_wtp/data/personas/personas.json ./examples/pension_wtp/data/personas/personas.json
+COPY --chown=10001:10001 examples/pension_wtp/demo/build_simulations.py ./examples/pension_wtp/demo/build_simulations.py
+RUN python examples/pension_wtp/demo/build_simulations.py --output /tmp/simulations.json
+
+FROM engine-base AS voice-engine
+COPY --from=simulation-builder --chown=10001:10001 /tmp/simulations.json ./examples/pension_wtp/data/demo/simulations.json

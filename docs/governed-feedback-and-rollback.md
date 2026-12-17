@@ -26,6 +26,17 @@ The optional outcome question is restricted to synthetic Azure `gg-dev`
 configuration and disabled everywhere else. The orchestrator offers the host-authored closed `outcome_check`
 prompt only when both `AZURE_ENV_NAME=gg-dev` and
 `GOVERNEDGRAPH_ENABLE_OUTCOME_CHECK=true` are present.
+For an ordinary audited explanation, Microsoft Decision 1.1 assesses the
+current question and checked reply before feedback is appended. Digits are
+masked in both inputs. Only `ANSWERED` above the 60% optional Decision
+probability gate qualifies. A partial answer, non-answer, or a full answer
+with a follow-up that asks the member to reply does not qualify. An unclear,
+malformed or unavailable result suppresses only the prompt, not the reply.
+A confirmed teach-back keeps its existing path: the offer refers back to the
+audited explanation (with confirmed playback for voice), not to the
+acknowledgment. Answer-quality labels are operational evidence, not member
+outcomes or learning inputs. Survey rates are conditional on offer eligibility.
+
 The domain vocabulary supplies exact approved English and Dutch wording;
 the runtime validates every localized choice and applies numeric-fidelity and steering
 checks before delivering the prompt. The writer prompts and Foundry agent

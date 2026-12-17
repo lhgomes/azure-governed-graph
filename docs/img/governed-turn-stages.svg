@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1130" height="524" viewBox="0 0 1130 524">
+<rect width="1130" height="524" fill="#ffffff"/>
+<text x="20" y="30" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="bold" fill="#222" text-anchor="start">Governed turn by stage: old model against new model</text>
+<text x="20" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555" text-anchor="start">ILLUSTRATIVE - synthetic data. Measured 2026-12-17 on gg-dev. Warm median of 20 turns per deployment; stage timers overlap, so rows do not add up.</text>
+<line x1="300.0" y1="76" x2="300.0" y2="468" stroke="#e3e6ea" stroke-width="1"/>
+<text x="300.0" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">0 s</text>
+<line x1="490.0" y1="76" x2="490.0" y2="468" stroke="#e3e6ea" stroke-width="1"/>
+<text x="490.0" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">2 s</text>
+<line x1="680.0" y1="76" x2="680.0" y2="468" stroke="#e3e6ea" stroke-width="1"/>
+<text x="680.0" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">4 s</text>
+<line x1="870.0" y1="76" x2="870.0" y2="468" stroke="#e3e6ea" stroke-width="1"/>
+<text x="870.0" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">6 s</text>
+<line x1="1060.0" y1="76" x2="1060.0" y2="468" stroke="#e3e6ea" stroke-width="1"/>
+<text x="1060.0" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">8 s</text>
+<text x="20" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Whole turn in the orchestrator</text>
+<rect x="300" y="86" width="763.5" height="16" rx="2" fill="#8a94a0"/>
+<text x="1069.5149999999999" y="99" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">8.04 s</text>
+<rect x="300" y="106" width="465.9" height="16" rx="2" fill="#2f7ed8"/>
+<text x="771.88" y="119" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">4.90 s</text>
+<text x="20" y="160" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Load journey and context</text>
+<rect x="300" y="138" width="299.2" height="16" rx="2" fill="#8a94a0"/>
+<text x="605.155" y="151" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">3.15 s</text>
+<rect x="300" y="158" width="6.3" height="16" rx="2" fill="#2f7ed8"/>
+<text x="312.27" y="171" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.07 s</text>
+<text x="20" y="212" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Content screening</text>
+<rect x="300" y="190" width="129.3" height="16" rx="2" fill="#8a94a0"/>
+<text x="435.29499999999996" y="203" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">1.36 s</text>
+<rect x="300" y="210" width="14.7" height="16" rx="2" fill="#2f7ed8"/>
+<text x="320.725" y="223" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.15 s</text>
+<text x="20" y="264" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Writer model call</text>
+<rect x="300" y="242" width="144.4" height="16" rx="2" fill="#8a94a0"/>
+<text x="450.4" y="255" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">1.52 s</text>
+<rect x="300" y="262" width="152.2" height="16" rx="2" fill="#2f7ed8"/>
+<text x="458.19" y="275" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">1.60 s</text>
+<text x="20" y="316" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Review model call (median of all turns)</text>
+<rect x="300" y="294" width="10.6" height="16" rx="2" fill="#8a94a0"/>
+<text x="316.64" y="307" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.11 s</text>
+<rect x="300" y="314" width="136.4" height="16" rx="2" fill="#2f7ed8"/>
+<text x="442.41999999999996" y="327" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">1.44 s</text>
+<text x="20" y="368" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Content search</text>
+<rect x="300" y="346" width="37.5" height="16" rx="2" fill="#8a94a0"/>
+<text x="343.525" y="359" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.40 s</text>
+<rect x="300" y="366" width="34.7" height="16" rx="2" fill="#2f7ed8"/>
+<text x="340.675" y="379" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.36 s</text>
+<text x="20" y="420" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="normal" fill="#222" text-anchor="start">Commit</text>
+<rect x="300" y="398" width="21.4" height="16" rx="2" fill="#8a94a0"/>
+<text x="327.375" y="411" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.23 s</text>
+<rect x="300" y="418" width="18.7" height="16" rx="2" fill="#2f7ed8"/>
+<text x="324.715" y="431" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#333" text-anchor="start">0.20 s</text>
+<rect x="20" y="490" width="14" height="14" rx="2" fill="#8a94a0"/>
+<text x="40" y="502" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">old model</text>
+<rect x="160" y="490" width="14" height="14" rx="2" fill="#2f7ed8"/>
+<text x="180" y="502" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">new model (voice agent, all improvements)</text>
+</svg>

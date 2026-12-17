@@ -197,7 +197,11 @@ class Composition:
                    raw["member_values_module"], env)
 
 
-MANAGED_SUBNETS = frozenset({"container-apps", "apim", "private-endpoints"})
+# Regions that satisfy every service of the reference composition: Foundry voice-based agents with private VNet, the model
+# SKUs in infra/modules/ai.bicep, Container Apps, APIM, Search and Container Registry. Checked 2026-12-16.
+APPROVED_LOCATIONS = ("swedencentral", "germanywestcentral")
+MANAGED_SUBNETS = frozenset({"container-apps", "apim", "private-endpoints", "foundry-agents"})
+AGENT_SUBNET = "10.33.8.0/27"  # the delegated Foundry hosted-agent subnet in infra/modules/network.bicep
 
 
 def check_retained_subnets(items: tuple) -> None:
@@ -220,6 +224,8 @@ def check_retained_subnets(items: tuple) -> None:
             raise DeliveryError("retained subnet address_prefix must be a CIDR block") from None
         if not network.subnet_of(ipaddress.ip_network("10.33.0.0/16")):
             raise DeliveryError("retained subnet must lie inside the virtual network address space")
+        if network.overlaps(ipaddress.ip_network(AGENT_SUBNET)):
+            raise DeliveryError("retained subnet overlaps the Foundry agent subnet " + AGENT_SUBNET)
     if len(set(names)) != len(names):
         raise DeliveryError("retained subnet names must be unique")
 
@@ -280,8 +286,9 @@ class Inputs:
             raise DeliveryError("operator_id must be a UUID string or omitted")
         if value.operator_id:
             UUID(value.operator_id)
-        if value.environment != "gg-dev" or value.location != "swedencentral":
-            raise DeliveryError("this approved delivery targets gg-dev in swedencentral only")
+        if value.environment != "gg-dev" or value.location not in APPROVED_LOCATIONS \
+                or value.search_location not in APPROVED_LOCATIONS:
+            raise DeliveryError("this approved delivery targets gg-dev in " + " or ".join(APPROVED_LOCATIONS) + " only")
         if not re.fullmatch(r"[A-Za-z0-9_().-]{1,89}[A-Za-z0-9_()-]", value.resource_group):
             raise DeliveryError("invalid resource group")
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value.on_call_email):
@@ -293,6 +300,13 @@ class Inputs:
         ):
             raise DeliveryError("decision_deployment must be a non-empty Foundry deployment name")
         return value
+
+
+def voice_engine_registration(identity: dict | None) -> dict:
+    """Workload parameters naming the voice engine's Foundry agent identity; empty without one."""
+    if not identity:
+        return {}
+    return {"voiceEnginePrincipalId": identity["principal_id"], "voiceEngineClientId": identity["client_id"]}
 
 
 def parameters(data: dict) -> dict:

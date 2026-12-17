@@ -1,13 +1,13 @@
 """Write-once audit records with a separately durable journey outbox."""
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import asdict
 import fcntl
 import hashlib
 import json
 import logging
 import os
+from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 
 from governedgraph.common.config import settings
@@ -35,9 +35,21 @@ def encoded(record: ExplainabilityRecord) -> str:
     return json.dumps(payload, sort_keys=True)
 
 
+def _key(journey_id: str, identity: str) -> str:
+    return hashlib.sha256((journey_id + ":" + identity).encode()).hexdigest()
+
+
 def record_key(record: ExplainabilityRecord) -> str:
-    identity = record.response_id or encoded(record)
-    return hashlib.sha256((record.journey_id + ":" + identity).encode()).hexdigest()
+    return _key(record.journey_id, record.response_id or encoded(record))
+
+
+def member_prefix(member_ref: str) -> str:
+    return "members/" + hashlib.sha256(member_ref.encode()).hexdigest() + "/"
+
+
+def response_blob_name(member_ref: str, journey_id: str, response_id: str) -> str:
+    """Where the audit record of one response lives: the name is derived, so it can be read directly."""
+    return member_prefix(member_ref) + _key(journey_id, response_id) + ".json"
 
 
 class LocalExplainabilityStore:
@@ -73,6 +85,10 @@ class LocalExplainabilityStore:
     def read_member(self, member_ref: str) -> list[dict]:
         return [r for r in self.read_all() if r["member_ref"] == member_ref]
 
+    def read_response(self, member_ref: str, journey_id: str, response_id: str) -> list[dict]:
+        return [r for r in self.read_member(member_ref)
+                if r["journey_id"] == journey_id and r["response_id"] == response_id]
+
 
 class BlobExplainabilityStore:
     """One create-only block blob per response; existing JSONL remains readable."""
@@ -89,8 +105,7 @@ class BlobExplainabilityStore:
     def append(self, record: ExplainabilityRecord) -> None:
         from azure.core.exceptions import AzureError, ResourceExistsError
 
-        member = hashlib.sha256(record.member_ref.encode()).hexdigest()
-        blob = self._container.get_blob_client(f"members/{member}/{record_key(record)}.json")
+        blob = self._container.get_blob_client(member_prefix(record.member_ref) + record_key(record) + ".json")
         payload = encoded(record).encode()
         try:
             try:
@@ -122,8 +137,28 @@ class BlobExplainabilityStore:
     def read_journey(self, journey_id: str) -> list[dict]:
         return [r for r in self.read_all() if r["journey_id"] == journey_id]
 
+    def read_response(self, member_ref: str, journey_id: str, response_id: str) -> list[dict]:
+        """The audit record of one response, read directly; it never scans the member's history.
+
+        Records that carry a response ID are written under a name derived from it. The date-partitioned JSONL that predates
+        response IDs cannot contain a match for a response ID, so it is not searched."""
+        from azure.core.exceptions import AzureError, ResourceNotFoundError
+
+        if not response_id:
+            return []
+        try:
+            text = self._container.get_blob_client(
+                response_blob_name(member_ref, journey_id, response_id)).download_blob().readall().decode("utf-8")
+        except ResourceNotFoundError:
+            return []
+        except AzureError as error:
+            raise AuditStorageUnavailable("immutable audit storage unavailable") from error
+        rows = [asdict(ExplainabilityRecord.from_dict(json.loads(line))) for line in text.splitlines() if line.strip()]
+        return [r for r in rows if r["member_ref"] == member_ref and r["journey_id"] == journey_id
+                and r["response_id"] == response_id]
+
     def read_member(self, member_ref: str) -> list[dict]:
-        prefix = "members/" + hashlib.sha256(member_ref.encode()).hexdigest() + "/"
+        prefix = member_prefix(member_ref)
         rows = self._read(prefix)
         # Legacy date-partitioned JSONL predates response-level identifiers.
         for digit in "0123456789":
@@ -163,6 +198,9 @@ class QueuedExplainabilityStore:
 
     def read_member(self, member_ref: str) -> list[dict]:
         return self.primary.read_member(member_ref)
+
+    def read_response(self, member_ref: str, journey_id: str, response_id: str) -> list[dict]:
+        return self.primary.read_response(member_ref, journey_id, response_id)
 
 
 def enqueue_in_transaction(transaction, record, audit: ExplainabilityRecord) -> None:

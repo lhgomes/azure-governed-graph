@@ -38,9 +38,10 @@ def verify(token: str, *, application: bool = False) -> dict:
     roles, scope = claims.get("roles"), claims.get("scp")
     valid = claims["tid"] == tenant and isinstance(roles, list)
     if application:
+        issuers = {(os.getenv(f"{prefix}_PRINCIPAL_ID"), os.getenv(f"{prefix}_CLIENT_ID"))
+                   for prefix in ("VOICE_BRIDGE", "VOICE_ENGINE")}
         valid = (valid and claims.get("idtyp") == "app" and not scope
-                 and claims["oid"] == os.getenv("VOICE_BRIDGE_PRINCIPAL_ID")
-                 and claims["azp"] == os.getenv("VOICE_BRIDGE_CLIENT_ID")
+                 and (claims["oid"], claims["azp"]) in {pair for pair in issuers if all(pair)}
                  and "VoiceDemo.Issue" in roles)
     else:
         valid = (valid and claims.get("idtyp") != "app" and isinstance(scope, str)

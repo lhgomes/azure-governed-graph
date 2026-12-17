@@ -416,3 +416,52 @@ def test_b9_channel_start_still_rejects_unapproved_or_incomplete_disclosure(text
 
     with pytest.raises(ContractError):
         JourneyStart.from_dict({"journey_id": "J-synthetic-start", "text": text, "state": "disclosed"})
+
+
+def test_engine_identity_can_invoke_issuer_only_when_configured_and_never_as_presenter(presenter_auth, monkeypatch):
+    engine, engine_client = str(uuid4()), str(uuid4())
+    token = presenter_auth(application=True, oid=engine, azp=engine_client)
+    with pytest.raises(HTTPException) as error:
+        access.verify(token, application=True)
+    assert error.value.status_code == 403
+    monkeypatch.setenv("VOICE_ENGINE_PRINCIPAL_ID", engine)
+    with pytest.raises(HTTPException):
+        access.verify(token, application=True)
+    monkeypatch.setenv("VOICE_ENGINE_CLIENT_ID", engine_client)
+    assert access.verify(token, application=True)["oid"] == engine
+    with pytest.raises(HTTPException):
+        access.verify(token)
+    with pytest.raises(HTTPException):
+        access.verify(presenter_auth(application=True, oid=engine, azp="other-client"), application=True)
+
+
+def test_issuer_hands_one_persona_from_the_demo_server_to_the_engine_once_and_nobody_else(
+        presenter_auth, monkeypatch, sample_simulations):
+    engine, engine_client = str(uuid4()), str(uuid4())
+    monkeypatch.setenv("VOICE_ENGINE_PRINCIPAL_ID", engine)
+    monkeypatch.setenv("VOICE_ENGINE_CLIENT_ID", engine_client)
+    member_issuer_api._selection.update(persona=None, expires=0.0)
+    bridge = {"Authorization": "Bearer " + presenter_auth(application=True)}
+    voice_engine = {"Authorization": "Bearer " + presenter_auth(application=True, oid=engine, azp=engine_client)}
+    presenter_user = {"Authorization": "Bearer " + presenter_auth()}
+    with TestClient(member_issuer_api.app) as client:
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": None}
+        assert client.post("/select", json={"simulation_id": "kees"}, headers=voice_engine).status_code == 403
+        assert client.post("/take", headers=bridge).status_code == 403
+        for headers in ({}, presenter_user):
+            assert client.post("/select", json={"simulation_id": "kees"}, headers=headers).status_code in (401, 403)
+            assert client.post("/take", headers=headers).status_code in (401, 403)
+        for body in ({}, [], {"simulation_id": "MBR-9C1M"}, {"simulation_id": 7}, {"simulation_id": "kees", "member_ref": "x"},
+                     {"member_ref": "MBR-9C1M"}):
+            assert client.post("/select", json=body, headers=bridge).status_code == 400
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": None}
+        assert client.post("/select", json={"simulation_id": "kees"}, headers=bridge).status_code == 200
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": "kees"}
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": None}
+        assert client.post("/select", json={"simulation_id": "kees"}, headers=bridge).status_code == 200
+        assert client.post("/select", json={"simulation_id": None}, headers=bridge).status_code == 200
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": None}
+        assert client.post("/select", json={"simulation_id": "annelies-return"}, headers=bridge).status_code == 200
+        monkeypatch.setattr(member_issuer_api.time, "monotonic",
+                            lambda: member_issuer_api._selection["expires"] + 1)
+        assert client.post("/take", headers=voice_engine).json() == {"simulation_id": None}

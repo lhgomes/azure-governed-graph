@@ -27,6 +27,7 @@ from governedgraph.explainability.store import (
 )
 from governedgraph.explainability.reconcile import retry_audits
 from governedgraph.orchestrator.messaging import JourneyPublisher
+from governedgraph.orchestrator.prescreen import PreScreen
 from governedgraph.orchestrator.continuity import ConversationContinuity, ContinuityUnavailable
 from governedgraph.orchestrator.state_machine import Event, Journey, State
 from governedgraph.orchestrator.store import Delivery, JourneyBusy, JourneyRecord, JourneyStore
@@ -88,7 +89,7 @@ class OrchestratorService:
     def __init__(self, store: JourneyStore, publisher: JourneyPublisher,
                  counsellor_factory: Callable[..., Counsellor] = Counsellor, *,
                  contact_centre=None, worker=None, audit_store=None,
-                 feedback_store=None, continuity: ConversationContinuity):
+                 feedback_store=None, continuity: ConversationContinuity, screen_factory=None):
         self.store = store
         self.publisher = publisher
         self.counsellor_factory = counsellor_factory
@@ -98,6 +99,8 @@ class OrchestratorService:
         self.feedback_store = feedback_store
         self.feedback_manifest = None
         self.continuity = continuity
+        # Builds a Prompt Shields client; when given, the screening of a turn starts while its context loads.
+        self.screen_factory = screen_factory
 
     def _audit(self, transaction, record, audit) -> None:
         QueuedExplainabilityStore(
@@ -202,9 +205,10 @@ class OrchestratorService:
         audits = [item for item in record.pending_audits
                   if item.response_id == reference.response_id and item.journey_id == reference.journey_id]
         if not audits:
-            audits = [ExplainabilityRecord.from_dict(item) for item in self.audit_store.read_member(identity.member_ref)
-                      if item.get("response_id") == reference.response_id
-                      and item.get("journey_id") == reference.journey_id]
+            # One direct read of the response's own record: scanning the member's whole history made every turn slower
+            # as the member's history grew.
+            audits = [ExplainabilityRecord.from_dict(item) for item in self.audit_store.read_response(
+                identity.member_ref, reference.journey_id, reference.response_id)]
         audits = [item for index, item in enumerate(audits) if item not in audits[:index]]
         if (len(audits) != 1 or audits[0].member_ref != identity.member_ref
                 or audits[0].response_kind not in {"explanation", "general_information"}
@@ -283,7 +287,7 @@ class OrchestratorService:
         return DecisionContext(journey.state.value, intent, None, journey.response_language, previous)
 
     def _offer_outcome(self, counsellor: Counsellor, result: TurnResult,
-                       record: JourneyRecord) -> OutcomeOffer | None:
+                       record: JourneyRecord, utterance: str) -> OutcomeOffer | None:
         # Explicitly scoped to synthetic Azure gg-dev; other environments fail closed.
         if (os.getenv("AZURE_ENV_NAME") != "gg-dev"
                 or os.getenv("GOVERNEDGRAPH_ENABLE_OUTCOME_CHECK") != "true"):
@@ -292,7 +296,7 @@ class OrchestratorService:
         from governedgraph.guardrails.numeric_fidelity import check
 
         audit = counsellor.tools.trace.audit_record
-        if (audit is None or result.escalated or result.state == State.COMPREHENSION_CHECK.value or "?" in result.text
+        if (audit is None or result.escalated or result.state == State.COMPREHENSION_CHECK.value
                 or result.audit_status not in {"committed", "queued"}):
             return None
         looked_back = (audit.response_kind == "acknowledgment"
@@ -312,6 +316,24 @@ class OrchestratorService:
             )
         if audit.response_kind != "explanation":
             return None
+        if not looked_back:
+            from governedgraph.agents.decision_agents import assess_answer_quality
+            from governedgraph.agents.decision_model import DecisionModelUnavailable
+
+            tools = counsellor.tools
+            try:
+                decision = assess_answer_quality(tools, utterance, result.text) or "UNCERTAIN"
+            except DecisionModelUnavailable as error:
+                log.warning("outcome_answer_quality_unavailable", extra={
+                    "journey_id": record.journey.journey_id, "error_type": type(error).__name__})
+                decision = "UNAVAILABLE"
+            result.stage_ms.update(tools.trace.stage_ms)
+            result.model_rounds = tools.trace.model_rounds
+            result.turn_trace = list(tools.trace.turn_trace)
+            emit("outcome_answer_quality", event_id=f"{audit.response_id}:answer-quality",
+                 journey_id=record.journey.journey_id, agent_name="microsoft-decision-1.1", decision=decision)
+            if decision != "ANSWERED":
+                return None
         try:
             vocabulary = domain.vocabulary()
             language = counsellor.journey.response_language
@@ -417,14 +439,19 @@ class OrchestratorService:
                 log.warning("customer_context_access_denied", extra={"journey_id": journey_id})
                 raise MemberScopeViolation(journey_id)
             test = bool(record.journey.test_strategy_id)
+        # Only an authorized member's message is screened early, and the workflow still consumes the result first.
+        prescreen = (PreScreen(self.screen_factory(), journey_id, identity.member_ref, utterance)
+                     if self.screen_factory is not None else None)
         entered = False
         try:
             with self.continuity.session(identity, journey_id, request_id, test=test,
                                          journeys=self.store, flush=self._flush) as conversation:
                 entered = True
+                if prescreen is not None:
+                    prescreen.start_history(conversation.messages)
                 return self._turn(journey_id, request_id, identity, token, utterance, trace_parent,
                                   voice_model=voice_model, related_answer=related_answer, received_at=received_at,
-                                  allow_admin_test=allow_admin_test, conversation=conversation)
+                                  allow_admin_test=allow_admin_test, conversation=conversation, prescreen=prescreen)
         except ContinuityUnavailable:
             if entered:
                 raise
@@ -432,12 +459,12 @@ class OrchestratorService:
             # but a deterministic, audited human escalation remains available.
             return self._turn(journey_id, request_id, identity, token, utterance, trace_parent,
                               voice_model=voice_model, related_answer=related_answer, received_at=received_at,
-                              allow_admin_test=allow_admin_test, conversation=None)
+                              allow_admin_test=allow_admin_test, conversation=None, prescreen=prescreen)
 
     def _turn(self, journey_id: str, request_id: str, identity: MemberIdentity,
               token: str, utterance: str, trace_parent: str = "", *, voice_model: str = "",
               related_answer: ResponseReference | None = None, received_at: datetime | None = None,
-              allow_admin_test: bool = False, conversation) -> dict:
+              allow_admin_test: bool = False, conversation, prescreen=None) -> dict:
         started = perf_counter()
         received_at = _arrival(received_at)
         with self.store.transaction(journey_id) as transaction:
@@ -452,7 +479,7 @@ class OrchestratorService:
             count = len(journey.events)
             selected_audit, followed = self._link_follow_up(record, identity, request_id, related_answer, received_at)
             handled = self._handle(transaction, record, identity, request_id, token, utterance, trace_parent,
-                                   voice_model, conversation, selected_audit, followed, count, started)
+                                   voice_model, conversation, selected_audit, followed, count, started, prescreen)
             result = handled.result
             if journey.state == State.ESCALATION_REQUESTED:
                 self._queue_escalation(record, handled.counsellor, handled.escalations)
@@ -515,7 +542,7 @@ class OrchestratorService:
 
     def _handle(self, transaction, record: JourneyRecord, identity: MemberIdentity, request_id: str, token: str,
                 utterance: str, trace_parent: str, voice_model: str, conversation, selected_audit, followed,
-                count: int, started: float) -> "_Handled":
+                count: int, started: float, prescreen=None) -> "_Handled":
         """Run the counsellor for this turn; any failure becomes an audited human handover, never a silent error."""
         journey = record.journey
         journey_id = journey.journey_id
@@ -529,6 +556,7 @@ class OrchestratorService:
                 audit_store=self.audit_store,
                 **({"voice_model": voice_model} if voice_model else {}),
             )
+            counsellor.prescreen = prescreen
             counsellor.tools.response_id = response_reference(journey_id, request_id)
             counsellor.tools.trace_parent = traceparent(trace_parent)
             counsellor.tools.conversation_history = conversation.messages
@@ -539,7 +567,7 @@ class OrchestratorService:
             result = counsellor.handle(utterance)
             self._link_intent_event(journey, followed, count)
             answer_text = result.text  # before the optional feedback prompt is appended
-            offer = self._offer_outcome(counsellor, result, record)
+            offer = self._offer_outcome(counsellor, result, record, utterance)
             result.stage_ms["durable_load"] = (loaded - started) * 1000
             return _Handled(result, counsellor, offer, answer_text, counsellor.tools.trace.escalations)
         except Exception as error:

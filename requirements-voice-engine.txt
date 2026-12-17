@@ -1,0 +1,5 @@
+# Engine image only: the AgentServer SDK is never installed in the orchestrator, presenter or P2 images.
+# Versions verified against Microsoft Learn (hosted conversation engine, voice_conversation_engine 1.0.0, 2026-12).
+-r requirements-azure.txt
+azure-ai-agentserver-core==2.3.0b2
+azure-ai-agentserver-invocations==1.3.0b1

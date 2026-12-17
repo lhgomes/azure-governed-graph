@@ -1,7 +1,8 @@
-"""Internal dev-only token endpoint. Only the runtime voice bridge may invoke it."""
+"""Internal dev-only token endpoint and persona hand-off. Only the runtime voice bridge and the voice engine may invoke it."""
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -12,6 +13,7 @@ from governedgraph.common.contracts import ContractError, _strict
 from governedgraph.common.operational_logging import configure_operational_logging
 from governedgraph.dev.issue_member_token import KeyVaultTokenSigner, issue_token
 from governedgraph.voice.access import verify
+from governedgraph.voice.simulations import select_simulation
 
 configure_operational_logging()
 log = logging.getLogger("governedgraph.voice")
@@ -65,3 +67,53 @@ async def issue(request: Request, authorization: str = Header("")):
 @app.get("/healthz")
 def health():
     return {"ok": True}
+
+
+# The voice protocol gives a model-free engine no way to learn which synthetic persona it serves, so the demo server leaves
+# the choice here for the engine to take at session start. The issuer runs as a single replica, so memory is enough.
+SELECTION_SECONDS = 120
+_selection: dict = {"persona": None, "expires": 0.0}
+
+
+def _caller_role(claims: dict) -> str:
+    return "engine" if claims["oid"] == os.getenv("VOICE_ENGINE_PRINCIPAL_ID") else "bridge"
+
+
+def _verified(authorization: str, role: str) -> None:
+    claims = verify(authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else "",
+                    application=True)
+    if _caller_role(claims) != role:
+        log.warning("voice_caller_denied")
+        raise HTTPException(403, "caller is not assigned to this dev operation")
+
+
+@app.post("/select")
+async def select(request: Request, authorization: str = Header("")):
+    """The demo server names the synthetic persona, or none, for the next voice engine session."""
+    _verified(authorization, "bridge")
+    if request.headers.get("transfer-encoding"):
+        raise HTTPException(400, "bounded synthetic issuer payload required")
+    raw = await request.body()
+    try:
+        body = json.loads(raw) if 0 < len(raw) <= 256 else None
+        if not isinstance(body, dict) or set(body) != {"simulation_id"}:
+            raise ContractError("synthetic persona selection required")
+        persona = body["simulation_id"]
+        if persona is not None:
+            if not isinstance(persona, str):
+                raise ContractError("synthetic persona selection required")
+            select_simulation(persona)
+    except (ContractError, json.JSONDecodeError, UnicodeDecodeError):
+        log.warning("voice_persona_selection_rejected")
+        raise HTTPException(400, "invalid synthetic persona selection") from None
+    _selection.update(persona=persona, expires=time.monotonic() + SELECTION_SECONDS)
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/take")
+async def take(authorization: str = Header("")):
+    """The voice engine takes the pending persona once; with none pending it serves the default synthetic member."""
+    _verified(authorization, "engine")
+    persona = _selection["persona"] if time.monotonic() < _selection["expires"] else None
+    _selection.update(persona=None, expires=0.0)
+    return JSONResponse({"simulation_id": persona}, headers={"Cache-Control": "no-store"})

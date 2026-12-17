@@ -147,7 +147,8 @@ def say(case, journey, request, identity=MEMBER, text="Please explain this remai
 
 
 def test_b4_the_optional_feedback_prompt_is_not_stored_as_part_of_the_answer(continuity_runtime, monkeypatch):
-    def offer(self, counsellor, result, record):
+    def offer(self, counsellor, result, record, utterance):
+        assert utterance == "Please explain this remaining concern."
         result.text += "\n\nDid this answer your question?"
 
     monkeypatch.setattr(OrchestratorService, "_offer_outcome", offer)

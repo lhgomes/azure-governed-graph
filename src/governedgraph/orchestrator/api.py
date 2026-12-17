@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
 
+from governedgraph.agents.azure_safety import AzurePromptShields
 from governedgraph.common.config import settings
 from governedgraph.common import domain
 from governedgraph.common.member_auth import MemberAuthenticator, MemberIdentity, SignedClaimAuthenticator
@@ -60,6 +61,7 @@ def create_runtime() -> OrchestratorService:
         worker=ServiceBusJourneyWorker(settings.service_bus_namespace, consumer),
         feedback_store=default_feedback_store(),
         continuity=CustomerConversations.azure(settings.journey_storage_url, settings.project_endpoint),
+        screen_factory=lambda: AzurePromptShields(settings.content_safety_endpoint),
     )
 
 async def recover(runtime: OrchestratorService, stopped: asyncio.Event) -> None:

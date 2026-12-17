@@ -12,7 +12,7 @@ This is a reference topology for **Azure Public**, not a one-command hosted demo
 |---|---|
 | Tenant and identity | An authorized deploying human able to resolve their identity with Microsoft Graph `/me`; permission or assisted approval to register Entra applications and security groups, and to grant the scoped RBAC assignments declared in Bicep. The repository does not include reusable Azure credentials. |
 | Subscription and authorization | An approved subscription and permissions for subscription-scope/resource-group deployments, resource creation, managed identities, custom roles and role assignments; the exact role grants must be reviewed under local policy. |
-| Regions and quotas | The bundled `gg-dev` composition references `swedencentral` for the primary deployment and `francecentral` for Content Safety. Verify allowed data movement, each model's regional availability, quota and service limits before deploying or changing the template. |
+| Regions and quotas | The bundled `gg-dev` composition references `swedencentral` (or `germanywestcentral`, see below) for the primary deployment and `francecentral` for Content Safety. Verify allowed data movement, each model's regional availability, quota and service limits before deploying or changing the template. |
 | Toolchain | Python **3.14** and pinned `requirements-azure.txt` in an **approved Azure-hosted delivery environment**, plus Azure CLI, Azure Developer CLI and Bicep. `pyproject.toml`'s broader Python metadata is not a guarantee that earlier Python versions are supported by this Azure delivery path. |
 | Private input | Create `.azure/private-delivery.json` from the placeholder example below; provide subscription, on-call destination and composition. The operator ID is optional and defaults to the signed-in user in the selected subscription's tenant. Keep actual identities and all receipts outside Git. The script selects/generates resource-group and naming-seed information as described below. |
 | Budget and cleanup | Estimate recurring charges and set a budget. The sample can provision Foundry model deployments, AI Search, Container Apps, ACR, APIM, Key Vault, Storage, Service Bus, networking, Content Safety and monitoring. Live inference, voice, evaluations, retained telemetry and idle SKUs may all cost money. Read the teardown section before provisioning. |
@@ -416,7 +416,7 @@ deployment. Enter accepts the previously selected group when it is still
 available; otherwise the default is a new deployment.
 
 Only groups tagged `workload=gg-journey-graph`, `azd-env-name=gg-dev` and
-`data=synthetic` in swedencentral are selectable. Service-managed child groups,
+`data=synthetic` in the selected region are selectable. Service-managed child groups,
 including the Container Apps infrastructure group, are excluded. Existing
 deployments retain the exact original seed and group spelling from successful
 subscription deployment parameters. Failed redeployments cannot override that
@@ -526,6 +526,12 @@ are illustrative placeholders, not an Azure deployment:
 }
 ```
 
+`location` and `search_location` accept `swedencentral` or `germanywestcentral`, the regions checked to offer every
+service of the composition (Foundry voice-based agents with private VNet, the model SKUs, Container Apps, APIM, Search and
+Container Registry). Use `germanywestcentral` when Azure reports that Container Apps cannot create an environment in
+swedencentral because of high regional demand (`ManagedEnvironmentCapacityHeavyUsageError`, seen on 2026-12-16, where an
+environment stayed in `Updating` for over two hours). Content Safety stays in `francecentral` either way.
+
 Subscription, on-call destination and composition are required.
 `operator_id` is optional: omit it or set it to `""` to resolve the signed-in
 deploying user's tenant-local object ID live through Microsoft Graph `/me`.
@@ -552,6 +558,9 @@ private ignored configuration, never source control. Reusing an existing target
 preserves its seed, group and subscription; accidental scope changes are refused.
 `voice_demo: false` disables the presenter, synthetic capture and console trace
 lookup together. The console still uses its own reviewed sign-in.
+With `voice_demo` enabled (the default) the delivery also publishes the Foundry voice agent and its governed conversation
+engine ([details](voice-agent-frontend.md#one-delivery-run)). It creates the Foundry account with network injection, which
+cannot be added later, so use it with `--new`.
 
 The extension manifest contains only its name, synthetic watermark, approved
 data directory, release-approval file, overlay Dockerfile, workload Bicep
@@ -687,8 +696,9 @@ The demo opens with a single conversation surface. Sign in, then use **Voice**,
 visible but disabled during a conversation; recording controls appear when needed.
 **Talk to a person** stays available after sign-in. Conversation captions scroll without
 moving the question composer. Personas play live in that same conversation log: an AI actor with its own voice and identity
-plays each persona over voice or chat, and **Take over as the member** continues the same journey. With the voice
-demo enabled the delivery process publishes the persona agent and then grants the dedicated persona identity
+plays each persona over voice or chat, and **Take over as the member** continues the same journey. Every persona's
+guide is the Foundry voice agent (see [voice-agent-frontend.md](voice-agent-frontend.md)), while the persona stays a
+traditional agent. With the voice demo enabled the delivery process publishes the persona agent and then grants the dedicated persona identity
 access to that one agent only; no recorded story is replayed. Video export is an optional download under the closed
 **Behind the conversation** section, not an automatic download. Every guide reply carries an **i** badge: select it to
 see how that reply was produced (what the guide did, the draft checks and the outcome), built from closed codes only

@@ -14,6 +14,8 @@ param embeddingModelVersion string
 @maxLength(64)
 param decisionDeployment string
 param appInsightsId string
+@description('Delegated subnet for hosted-agent outbound traffic. It can only be set when the account is created.')
+param agentSubnetId string = ''
 @secure()
 param appInsightsRouting string
 
@@ -42,6 +44,9 @@ resource aiServices 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' = 
     allowProjectManagement: true
     disableLocalAuth: true
     publicNetworkAccess: 'Enabled' // BYO VNet + private endpoints for production
+    networkInjections: empty(agentSubnetId) ? null : [
+      { scenario: 'agent', subnetArmId: agentSubnetId, useMicrosoftManagedNetwork: false }
+    ]
   }
 }
 
@@ -145,6 +150,8 @@ output contentSafetyName string = contentSafety.name
 output contentSafetyEndpoint string = 'https://${contentSafety.properties.customSubDomainName}.cognitiveservices.azure.com'
 output aiServicesEndpoint string = aiServices.properties.endpoint
 output embeddingEndpoint string = 'https://${aiServices.properties.customSubDomainName}.openai.azure.com'
+output aiServicesId string = aiServices.id
+output projectPrincipalId string = project.identity.principalId
 output projectEndpoint string = 'https://${aiServices.properties.customSubDomainName}.services.ai.azure.com/api/projects/${project.name}'
 output projectResourceId string = project.id
 output decisionDeployment string = decision.name

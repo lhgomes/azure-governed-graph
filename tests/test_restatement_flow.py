@@ -25,6 +25,7 @@ def resolved_journey(tmp_path, monkeypatch, isolated_conversations, request):
     monkeypatch.setenv("AZURE_ENV_NAME", "gg-dev")
     monkeypatch.setenv("GOVERNEDGRAPH_ENABLE_OUTCOME_CHECK", "true")
     install(monkeypatch, tmp_path)
+    monkeypatch.setattr(decision_agents, "assess_answer_quality", lambda *_: "ANSWERED")
     strategies = local_strategy_service(tmp_path / "strategy", control_share=0)
     run_cycle(strategies)
     runtime = OrchestratorService(

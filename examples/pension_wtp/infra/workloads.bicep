@@ -3,7 +3,7 @@ targetScope = 'subscription'
 param configuration object
 
 module graph '../../../infra/workloads.bicep' = {
-  name: 'pension-wtp-workloads'
+  name: 'pension-wtp-workloads-${configuration.location}'
   params: {
     environmentName: configuration.environmentName
     location: configuration.location
@@ -38,6 +38,8 @@ module graph '../../../infra/workloads.bicep' = {
     adminOwnerGroupId: configuration.adminOwnerGroupId
     voiceDemoClientId: configuration.voiceDemoClientId
     voiceDemoOperatorId: configuration.voiceDemoOperatorId
+    voiceEnginePrincipalId: configuration.?voiceEnginePrincipalId ?? ''
+    voiceEngineClientId: configuration.?voiceEngineClientId ?? ''
     deployVoiceDemo: configuration.deployVoiceDemo
     deployVoicePersona: configuration.deployVoicePersona
     personaAgentPublished: configuration.personaAgentPublished
