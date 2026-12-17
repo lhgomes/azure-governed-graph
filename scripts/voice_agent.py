@@ -14,7 +14,6 @@ from scripts.delivery import ROOT, DeliveryError, build
 ENGINE, VOICE = "gg-voice-engine", "gg-voice"
 PROTOCOL, PROTOCOL_VERSION = "voice_conversation_engine", "1.0.0"
 POLL_SECONDS, POLL_ATTEMPTS = 10, 90
-PERSONA_INPUT = "simulation_id"
 
 
 def internal_urls(foundation: dict) -> tuple[str, str]:
@@ -59,7 +58,6 @@ def engine_definition(image: str, composition, foundation: dict, client_id: str)
 def voice_definition(engine_version: str):
     from azure.ai.projects.models import (
         RealtimeAudioFormatsAudioPcm,
-        StructuredInputDefinition,
         VoiceAgentAudioConfig,
         VoiceAgentAudioInputConfig,
         VoiceAgentAudioOutputConfig,
@@ -87,11 +85,7 @@ def voice_definition(engine_version: str):
                     model="azure-speech", language="en-US",
                     phrase_list=list(domain.vocabulary()["speech_custom_vocabulary"]))),
             output=VoiceAgentAudioOutputConfig(
-                format=pcm, voice=domain.demo()["persona_voices"]["counsellor"], voice_type=VoiceType.AZURE_STANDARD)),
-        # The dev demo names the synthetic persona it plays; the gg-dev stand-in reads it from the session.
-        structured_inputs={PERSONA_INPUT: StructuredInputDefinition(
-            description="Synthetic demo persona ID; empty serves the default synthetic member.",
-            schema={"type": "string"}, default_value="", required=False)})
+                format=pcm, voice=domain.demo()["persona_voices"]["counsellor"], voice_type=VoiceType.AZURE_STANDARD)))
 
 
 def publish_version(project, name: str, definition) -> str:

@@ -420,7 +420,7 @@ def test_member_bearer_sends_mapping_only_to_internal_issuer(monkeypatch):
 def test_demo_persona_is_served_by_the_engine_with_its_member_accessibility_language_and_protective_outcome(
         host, monkeypatch, simulation_id):
     """Every demo persona, voice or chat, talks to the one guide voice agent; the engine binds the persona's synthetic
-    member, accessibility mode, contact type and language, and the governed journey decides the outcome."""
+    member, channel, accessibility mode, contact type and language, and the governed journey decides the outcome."""
     from test_voice_conversation_engine import Transport, _dev_environment
 
     from governedgraph.voice import dev_member_binding
@@ -444,7 +444,11 @@ def test_demo_persona_is_served_by_the_engine_with_its_member_accessibility_lang
         requests.append(request)
 
     monkeypatch.setattr(api, "member_authenticator", Authenticator())
+    async def take(credential, client):
+        return simulation_id
+
     monkeypatch.setattr(dev_member_binding, "member_bearer", bearer)
+    monkeypatch.setattr(dev_member_binding, "take_persona", take)
     _dev_environment(monkeypatch)
     transport = Transport()
 
@@ -453,14 +457,13 @@ def test_demo_persona_is_served_by_the_engine_with_its_member_accessibility_lang
                                    event_hooks={"request": [record]})
         engine = GovernedConversationEngine(client, dev_member_binding.DevIssuerMemberBinding(
             object(), httpx.AsyncClient()), emit_progress=True)
-        await engine.start(transport, "1.0", {"member_ref": "MBR-claimed-by-caller",
-                                              "inputs": {"simulation_id": simulation_id}})
+        await engine.start(transport, "1.0", {"member_ref": "MBR-claimed-by-caller"})
         await engine.accepted(transport, transport.kinds("created")[0][1])
         await engine.message(transport, "i1", simulation.opening)
         await engine.idle(transport)
     asyncio.run(scenario())
     assert json.loads(requests[0].content) == {
-        "channel": "voice", "accessibility_mode": simulation.accessibility_mode,
+        "channel": simulation.channel, "accessibility_mode": simulation.accessibility_mode,
         **({"contact_type": simulation.contact_type} if simulation.contact_type != "first_contact" else {}),
         "language": simulation.card().language,
     }

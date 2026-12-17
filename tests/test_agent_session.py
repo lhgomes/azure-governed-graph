@@ -160,7 +160,13 @@ def test_the_demo_relays_the_microphone_to_the_agent_and_reports_the_audited_jou
 
         async def __aexit__(self, *exc):
             return False
+    selected = []
+
+    async def select(credential, client, simulation_id):
+        selected.append(simulation_id)
+
     monkeypatch.setattr("azure.ai.projects.aio.AIProjectClient", Project)
+    monkeypatch.setattr(presenter, "select_persona", select)
 
     def report(request):
         rows = [{"journey_id": "J-1", "response_id": name, "numeric_fidelity_passed": True} for name in ("r1", "r2")]
@@ -172,7 +178,7 @@ def test_the_demo_relays_the_microphone_to_the_agent_and_reports_the_audited_jou
         client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
         await presenter.serve_agent(socket, object(), client, "MBR-1", "token")
     asyncio.run(run())
-    assert opened[0]["agent_name"] == "gg-voice"
+    assert opened[0]["agent_name"] == "gg-voice" and selected == [None]
     kinds = [item["kind"] for item in socket.sent if isinstance(item, dict)]
     assert kinds.index("capture") < kinds.index("thinking") < kinds.index("progress") < kinds.index("complete")
     members = [item for item in socket.sent if isinstance(item, dict) and item.get("role") == "member"]
@@ -303,7 +309,7 @@ def test_a_demo_persona_is_served_by_the_one_guide_voice_agent_and_the_journey_i
     connection = Connection(*spoken("Disclosure."), after_audio=spoken(
         "The explanation.", progress={"state": "resolved", "strategy": "S1", "suspended": [], "journey_id": "J-1",
                                       "escalated": False}))
-    opened, voices = [], []
+    opened, voices, selected = [], [], []
 
     class Realtime:
         def connect(self, **kwargs):
@@ -332,7 +338,11 @@ def test_a_demo_persona_is_served_by_the_one_guide_voice_agent_and_the_journey_i
         voices.append(voice)
         yield Actor()
     monkeypatch.setattr("azure.ai.projects.aio.AIProjectClient", Project)
+    async def select(credential, client, simulation_id):
+        selected.append(simulation_id)
+
     monkeypatch.setattr(presenter, "open_speech", speech)
+    monkeypatch.setattr(presenter, "select_persona", select)
     monkeypatch.setenv("AZURE_VOICE_LIVE_ENDPOINT", "https://voice.invalid")
     live = ScriptedLive(PersonaTurn("Explain my letter"), PersonaTurn("Thank you", done=True))
     live.card = simulation.card()
@@ -346,7 +356,8 @@ def test_a_demo_persona_is_served_by_the_one_guide_voice_agent_and_the_journey_i
         client = httpx.AsyncClient(base_url="https://orchestrator.internal/", transport=httpx.MockTransport(report))
         await presenter.serve_agent(socket, object(), client, simulation.member_ref, "token", simulation=simulation, live=live)
     asyncio.run(run())
-    assert opened[0]["agent_name"] == "gg-voice" and opened[0]["structured_inputs"] == {"simulation_id": "annelies"}
+    assert opened[0]["agent_name"] == "gg-voice" and "structured_inputs" not in opened[0]
+    assert selected == ["annelies"]
     assert voices == [simulation.card().voice]
     assert connection.updates[0]["audio"]["input"]["turn_detection"]["silence_duration_ms"] == 1000
     kinds = [item["kind"] for item in socket.sent if isinstance(item, dict)]

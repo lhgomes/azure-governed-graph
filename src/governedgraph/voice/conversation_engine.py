@@ -61,6 +61,7 @@ class BoundMember:
     accessibility_mode: str = "standard"
     language: str | None = None
     contact_type: str = "first_contact"
+    channel: str = "voice"
     refresh: Callable[[], Awaitable[None]] | None = None
 
 
@@ -95,17 +96,6 @@ class _Session:
     worker: asyncio.Task | None = None
 
 
-def _key_paths(value, prefix: str = "", depth: int = 0) -> list[str]:
-    """Key names only, never values: shows where the platform puts caller context without logging any of it."""
-    if not isinstance(value, Mapping) or depth > 3:
-        return []
-    paths = []
-    for key in sorted(value, key=str)[:20]:
-        path = f"{prefix}{key}"
-        paths += [path, *_key_paths(value[key], path + ".", depth + 1)]
-    return paths
-
-
 def _stable_id(prefix: str, *parts: str) -> str:
     return prefix + hashlib.sha256(":".join(parts).encode()).hexdigest()[:32]
 
@@ -134,7 +124,7 @@ class GovernedConversationEngine:
         return session if session is not None and not session.closed else None
 
     async def start(self, transport: EngineTransport, protocol_version: str, caller: Mapping | None) -> None:
-        log.info("voice_engine_session_start caller_keys=%s", _key_paths(caller))
+        log.info("voice_engine_session_start")
         if protocol_version != PROTOCOL_VERSION:
             await transport.reject("protocol_mismatch", retriable=False)
             return
@@ -150,7 +140,7 @@ class GovernedConversationEngine:
         session = _Session(transport, OrchestratorChannel(self.client, member.token), member.refresh)
         try:
             started = await session.channel.start(
-                member.accessibility_mode, channel="voice",
+                member.accessibility_mode, channel=member.channel,
                 **({"contact_type": member.contact_type} if member.contact_type != "first_contact" else {}),
                 **({"language": member.language} if member.language else {}))
         except (VoiceError, httpx.HTTPError, ContractError, OSError, TimeoutError):

@@ -58,8 +58,8 @@ Until Foundry delivers a verified end-user identity (gap 1), [dev_member_binding
 stands in for the missing member identity provider behind the same contract. It is dev-only and refuses to start unless
 `AZURE_ENV_NAME=gg-dev` and `GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING=true`.
 
-- It does not trust the caller context for identity: it binds the default synthetic demo member, or, when the session names
-  a known demo persona, that persona's member (see "Demo personas"). A claimed member reference is ignored.
+- It does not trust the caller context for identity: it binds the default synthetic demo member, or the demo persona that
+  the demo server left with the issuer (see "Demo personas"). A claimed member reference is ignored.
 - The engine authenticates to the dev issuer with its own Entra identity (the hosted agent identity, through
   the hosted-agent token service) and holds the 15-minute bearer only in memory, renewing it before expiry.
 - The issuer accepts a second application caller, set through `VOICE_ENGINE_PRINCIPAL_ID` and `VOICE_ENGINE_CLIENT_ID`. Both
@@ -126,7 +126,8 @@ and the voice agent were created and the engine version reached `active`. What a
   closed turn evidence (state, strategy, ranked and suspended strategies, arm, audit status, turn trace, outcome offer).
 - Typed input works: a `conversation.item.create` text message followed by `response.create` is answered by the governed
   engine like a transcript. `session.update` accepts a per-session end-of-speech silence.
-- Not yet verified: that structured inputs reach the engine as caller context (see "Demo personas").
+- Not forwarded to the engine: structured inputs and the client's session ID; the client cannot send data items (see "Demo
+  personas").
 
 **Only a deployment can show:** that the platform accepts the engine and voice agent versions and reaches `active`, that the
 engine's calls to the orchestrator and issuer succeed from the injected subnet, and that voice-session latency meets the
@@ -150,17 +151,20 @@ actor voice and sent to the agent as audio; a chat persona's lines are narrated 
 guide's answer comes back as audio and transcript either way, and **Take over as the member** continues on the same agent
 session (speaking for voice personas, typing for chat personas).
 
-The page's server tells the agent which persona it is playing through the session's `simulation_id` structured input. The
-gg-dev member stand-in reads only that ID from the session, wherever the platform nests it, and only a persona from the
-sample's own list selects that persona's synthetic member, accessibility mode, contact type and language. A claimed member
-reference is ignored and an unknown persona fails closed. The engine logs the key names it receives, never values.
+The persona's member cannot travel through the voice protocol. Verified on the deployed agent: structured inputs set at
+connect are accepted but not forwarded to a hosted conversation engine (the engine's session start carries no caller
+fields), the realtime client cannot send an application data item (`input_data` is rejected; only text, audio and image),
+and the client's own session ID is not visible to the engine. So the persona is handed over through the gg-dev member
+issuer: before it connects, the demo server (its runtime identity) records the persona, or none, with `POST /select`; at
+session start the engine (its own identity) takes it with `POST /take`. The record is single use and expires after 120 s,
+the issuer accepts only personas from the sample's own list, each identity may call only its own operation, and the issuer
+runs as one replica. The member, channel, accessibility mode, contact type and language are then the persona's own, exactly
+as before. A claimed member reference in the session is ignored, and an unknown persona fails closed. The limit is one demo
+session at a time, which is what the page allows.
 
-Two consequences to know. First, whether Foundry forwards structured inputs to a hosted conversation engine is not
-documented (they are documented for instruction and greeting templates), so the engine's `voice_engine_session_start` log
-line lists the caller key paths it received; without a persona ID the default synthetic member is served. Second, the
-journey channel is `voice` for every persona, because the frontend is the voice agent. Voice personas wait 1000 ms of
-silence instead of 500 ms before a line counts as finished, set for their session only with `session.update`, because
-synthetic speech pauses between sentences for longer than the default and a line would otherwise split into several inputs.
+Voice personas wait 1000 ms of silence instead of 500 ms before a line counts as finished, set for their session only with
+`session.update`, because synthetic speech pauses between sentences for longer than the default and a line would otherwise
+split into several inputs.
 
 The engine exports its own telemetry to Application Insights, where local authentication is off, so its identity holds
 Monitoring Metrics Publisher on that one component (assigned in `voice-demo.bicep`, because the identity exists only after the

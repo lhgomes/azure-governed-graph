@@ -118,12 +118,13 @@ def test_first_run_registers_the_engine_after_it_exists_and_a_rerun_does_not_reg
     assert calls == [PRINCIPAL] and len(agents.created) == 2
 
 
-def test_one_guide_voice_agent_declares_the_persona_input_and_has_no_per_persona_agents(monkeypatch):
+def test_one_guide_voice_agent_is_published_with_no_per_persona_agents_or_member_inputs(monkeypatch):
     monkeypatch.setattr(voice_agent, "engine_image", lambda *args: "crve.azurecr.io/engine@sha256:x")
     definition = voice_agent.voice_definition("7").as_dict()
-    assert definition["structured_inputs"]["simulation_id"]["default_value"] == ""
-    assert definition["audio"]["input"]["turn_detection"]["silence_duration_ms"] == 500
+    assert "structured_inputs" not in definition and definition["audio"]["input"]["turn_detection"]["silence_duration_ms"] == 500
     agents = Agents(statuses=("active",))
     voice_agent.publish(None, SimpleNamespace(subscription="sub"), COMPOSITION, FOUNDATION,
                         lambda principal: {"client_id": "presenter"}, project=SimpleNamespace(agents=agents))
     assert [name for name, _ in agents.created] == [voice_agent.ENGINE, voice_agent.VOICE]
+    environment = agents.created[0][1].as_dict()["environment_variables"]
+    assert not [key for key in environment if "SIMULATION" in key or "PERSONA" in key]

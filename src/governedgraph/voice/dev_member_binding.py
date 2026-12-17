@@ -1,10 +1,11 @@
 """gg-dev stand-in for the missing member identity provider, behind the production MemberBinding contract.
 
 It binds a synthetic member through the internal dev issuer, authenticated with the engine's own Entra identity. The
-caller context is not trusted for identity: the only thing read from it is the ID of a synthetic demo persona, and only
-one from the sample's own persona list selects that persona's member (a claimed member reference is ignored; an unknown
-persona ID fails closed). Without one, the default synthetic demo member is bound. It is labelled dev-only and refuses to
-run elsewhere. The synthetic bearer lives only in this process's memory and is renewed before it expires.
+caller context is ignored: Foundry does not forward anything the client could use to choose a member. Which synthetic
+demo persona to serve is instead taken, once, from the issuer, where only the demo server (a different Entra identity)
+can leave it; the issuer accepts only personas from the sample's own list. With none pending, the default synthetic demo
+member is bound. It is labelled dev-only and refuses to run elsewhere. The synthetic bearer lives only in this process's
+memory and is renewed before it expires.
 """
 from __future__ import annotations
 
@@ -18,27 +19,12 @@ import jwt
 from governedgraph.common.config import settings
 from governedgraph.common.contracts import ContractError
 from governedgraph.voice.conversation_engine import BoundMember
-from governedgraph.voice.member_issuer_client import member_bearer
+from governedgraph.voice.member_issuer_client import member_bearer, take_persona
 from governedgraph.voice.simulations import select_simulation
 from governedgraph.voice.voice_live_bridge import VoiceError
 
-PERSONA_KEY = "simulation_id"
 ENABLE_ENV = "GOVERNEDGRAPH_ENABLE_DEV_VOICE_ENGINE_BINDING"
 RENEW_BEFORE_SECONDS = 120
-
-
-def persona_id(caller: Mapping | None, depth: int = 0) -> str | None:
-    """The demo persona the session asks for, wherever the platform nests the structured input; None when absent."""
-    if not isinstance(caller, Mapping) or depth > 3:
-        return None
-    value = caller.get(PERSONA_KEY)
-    if isinstance(value, str) and value:
-        return value
-    for item in caller.values():
-        found = persona_id(item, depth + 1)
-        if found:
-            return found
-    return None
 
 
 class _Bearer:
@@ -58,7 +44,7 @@ class DevIssuerMemberBinding:
         self.credential, self.client, self.clock = credential, client, clock
 
     async def authenticate(self, caller: Mapping | None) -> BoundMember | None:
-        wanted = persona_id(caller)
+        wanted = await take_persona(self.credential, self.client)
         try:
             simulation = select_simulation(wanted) if wanted else None
         except ContractError as error:
@@ -73,4 +59,4 @@ class DevIssuerMemberBinding:
         if simulation is None:
             return BoundMember(lambda: holder.token, refresh=refresh)
         return BoundMember(lambda: holder.token, simulation.accessibility_mode, simulation.card().language,
-                           simulation.contact_type, refresh)
+                           simulation.contact_type, simulation.channel, refresh)

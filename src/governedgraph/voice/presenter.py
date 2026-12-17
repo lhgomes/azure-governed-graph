@@ -30,7 +30,7 @@ from governedgraph.voice.access import COOKIE, enabled, verify
 from governedgraph.voice.agent_session import AGENT_NAME, AgentSession
 from governedgraph.voice.azure_voice import open_counsellor_speech as open_speech
 from governedgraph.voice.hosted import VoiceScriptRequest
-from governedgraph.voice.member_issuer_client import member_bearer
+from governedgraph.voice.member_issuer_client import member_bearer, select_persona
 from governedgraph.voice.simulations import load_simulations, select_simulation
 from governedgraph.voice.voice_live_bridge import (
     AudioFailure, OrchestratorChannel, PCM_RATE, PERSONA_VOICES, VoiceBridge, VoiceError, validate_pcm,
@@ -513,8 +513,9 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
                       simulation=None, live=None) -> None:
     """The company side is the Foundry voice agent; the page's microphone, or a live demo persona, is the member.
 
-    The server only relays audio, typed chat and evidence; it never writes the guide's words. The persona to play is
-    passed as a structured input, which the gg-dev member stand-in behind the agent turns into that persona's member.
+    The server only relays audio, typed chat and evidence; it never writes the guide's words. Foundry forwards nothing a
+    client could use to choose the member, so the persona is left with the dev issuer, which the gg-dev member stand-in
+    behind the agent asks at session start.
     """
     from contextlib import AsyncExitStack
 
@@ -542,9 +543,10 @@ async def serve_agent(socket: WebSocket, credential, channel: httpx.AsyncClient,
             speech = await stack.enter_async_context(open_speech(
                 os.environ["AZURE_VOICE_LIVE_ENDPOINT"], simulation.card().voice, credential=credential))
             actor = CaptionedSpeech(speech, audio, "persona")
+        async with httpx.AsyncClient(timeout=30, follow_redirects=False) as issuer:
+            await select_persona(credential, issuer, simulation.simulation_id if simulation else None)
         connection = await stack.enter_async_context(project.voice_agents.realtime.connect(
-            agent_name=AGENT_NAME, agent_session_id=uuid4().hex,
-            **({"structured_inputs": {"simulation_id": simulation.simulation_id}} if simulation else {})))
+            agent_name=AGENT_NAME, agent_session_id=uuid4().hex))
         session = AgentSession(connection)
         stack.push_async_callback(session.close)
         await deliver(await session.opening())
