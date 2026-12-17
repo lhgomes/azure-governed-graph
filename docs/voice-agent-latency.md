@@ -66,7 +66,7 @@ Warm medians over 20 turns of the demo's benchmark mode (3 cold turns behave the
 
 | Step | New deployment | Old deployment | Notes |
 |---|---|---|---|
-| Load journey and conversation context (Blob) | 1.7 s | 3.1 s | before the workflow starts; storage leases and many small reads |
+| Load journey and conversation context | 1.7 s | 3.1 s | before the workflow starts; mostly a scan of the member's whole audit history (see below) |
 | Screening (Content Safety) | 1.1 s | 1.4 s | one call, before anything else |
 | Intent routing (decision model) | 0.15 s | 0.13 s | two decision calls |
 | Search, member values, ranking | 0.4 / 0.03 / 0.05 s | 0.4 / 0.05 / 0.06 s | run in parallel |
@@ -92,11 +92,42 @@ to the total; the traced turn is the additive view.
 **Where the time could be taken out, and the limits**
 
 - Load and screening are independent of each other and could overlap, which would save up to about 1.1 s without weakening any gate
-  as long as no model sees the text before screening finishes. Reading less from Blob storage per turn would cut the 1.7 s further.
+  as long as no model sees the text before screening finishes.
+- The load is not slow because of Blob storage; see the next section. It is a scan that grows with use.
 - The writer and review calls are the guardrail itself (B2 and the answer review). Skipping or merging the review would change a
   control, so I would not do that without your decision.
 - The two deployments do not do identical work: the old one made fewer model calls and often skipped the review. I did not find out
   why, so the old deployment's 8.0 s is not a like-for-like baseline.
+
+## Why loading the context takes about 2 s
+
+The traced turn made 172 storage calls before its workflow started, and storage was busy for 1.4 s of the 1.9 s load. Each call is
+fast (about 8 to 10 ms in the same region); there are just far too many, one after another.
+
+The cause is in `_explanation` in [service.py](../src/governedgraph/orchestrator/service.py). To check that the previous answer was
+delivered with a checked audit record, it falls back to `read_member`, which lists and downloads **every audit record the member
+has ever had** (one blob per response), and then scans ten legacy partitions. The blob name of the record it wants is computable
+from the answer reference (`members/<hash of member>/<hash of journey and response>.json`), so one read would do. `_latest_answer`
+can call it once per earlier event in the journey.
+
+Evidence that it is a scan and not storage speed: in the benchmark, which adds audit records for the same member with every
+turn, the load time rises steadily, by about 47 ms per turn on the new deployment (1.4 s over the first five turns, 2.2 s over the
+last five) and about 32 ms per turn on the old one (which starts higher, 2.9 s, because it holds more history). My test runs have
+added to that history, so the 1.7 s median is inflated by testing, but a real member's cost grows the same way: at the observed
+rate, a member with 1,000 records would wait several seconds before anything starts.
+
+I could not count the records directly: the storage firewall blocks this machine, and I did not change it.
+
+**Other data sources.** Swapping the store would not remove this. A Cosmos DB point read is documented at under 10 ms at p99 (single-digit
+milliseconds on average), against about 9 ms measured for a Blob call here, so reading a few hundred records one by one would still cost
+hundreds of milliseconds. The fix is to read one record, or to keep an index of the member's answers. Cosmos DB or a cache becomes
+worth considering only after the scan is gone, and then for the lease and journey state (a handful of calls), where it would save
+tens of milliseconds, not seconds.
+
+The second, smaller part of the load is the customer's conversation memory in the Foundry Conversations API: a retrieve and an item
+list at the start of the turn (about 0.17 to 0.19 s each when called from this machine), plus the same list again at the end and a write before
+commit. Keeping a bounded conversation in the journey record that is already loaded would remove those calls, but that is a design
+change to where the customer's context lives, so it needs your decision.
 
 ## What this says
 
