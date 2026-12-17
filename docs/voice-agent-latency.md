@@ -24,8 +24,9 @@ Both run the same governed turn code path and the same guardrails; the new model
 
 ![From the end of the recording to the guide's voice](img/voice-agent-latency.svg)
 
-The new model is faster to the first guide audio and to the end of the answer. It is slower to open, and the voice agent did not
-make the governed turn itself shorter; the turn improved because of the three changes, not because of the voice agent.
+The new model is faster to the first guide audio and to the end of the answer, and slower to open. The voice agent was already
+faster to the first guide audio before the three changes (see [What the voice agent alone changed](#what-the-voice-agent-alone-changed));
+the three changes then made the governed turn itself shorter, which the voice agent does not change.
 
 ## What each model does
 
@@ -99,11 +100,26 @@ guardrail itself.
    evidence as they arrive. Before it, the relay collected the whole answer plus a 1.5 s settle before playing anything: first audio
    came at 33.7 s in the one run that completed (of three), and the 500 ms end-of-speech setting made natural speech unreliable.
 
-## Why the voice agent alone does not make it faster
+## What the voice agent alone changed
 
-The voice agent replaces the speech in and out around the turn; it cannot remove the turn. The hosted engine forwards each final
-transcript to the same orchestrator, which has to produce the whole checked text before anything is spoken. What the voice agent
-did change:
+Earlier on 2026-12-17, before the three changes, I compared the voice agent itself with the old Voice mode on the same two
+deployments, with the same 8.7 s recording:
+
+| Measure | Old Voice mode | Voice agent itself | Demo "Voice agent" button, before change 3 |
+|---|---|---|---|
+| First guide audio after the customer stops speaking | 10.5 to 12.2 s (one run 18.7 s) | 9.3 to 10.3 s | 33.7 s (one run) |
+| Opening disclosure heard after connecting | 7.9 s | 14.4 s | 14.4 s |
+| Runs that completed | 3 of 3 | 4 of 4 | 1 of 3 |
+
+So the voice agent alone was already faster to the first guide audio, by about 1.2 to 1.9 s across the two ranges, before any
+of the three changes. The old path's time zero was the button release and the agent's the true end of speech, which favours the
+old path slightly. In that run the audio streamed straight into the agent; the Result table goes through the demo page, which adds
+about 2.5 s to feed the recording, so the two tables are not directly comparable. The demo button's 33.7 s came from its relay waiting
+for the whole answer before playing anything (see change 3).
+
+What the voice agent cannot do is remove the governed turn: the hosted engine forwards each final transcript to the same
+orchestrator, which has to produce the whole checked text before anything is spoken. The turn itself got shorter (8.0 s to 4.9 s)
+because of the three changes. Around the turn, the voice agent changed:
 
 - Speech to text is faster (0.2 s against 1.5 s), but the agent waits for silence to decide the customer has stopped, where the
   button is exact (about 1.3 s at the 1000 ms setting that persona sessions use).
@@ -124,10 +140,10 @@ did change:
 
 ## Caveats
 
-- **Small samples.** 5 push-to-talk runs per deployment and 20 benchmark turns. The ranges in the table show the spread; they are
-  not a benchmark.
-- **Different regions.** Old is in Sweden Central, new in Germany West Central. I did not isolate a region effect; the
-  writer-call and search times are within about 10% of each other.
+- **Small samples.** 5 push-to-talk runs per deployment and 20 benchmark turns, and 3 old and 4 voice agent runs in the earlier
+  comparison. The ranges in the tables show the spread; they are not a benchmark.
+- **Different regions.** Old is in Sweden Central, new in Germany West Central. I did not isolate a region effect, here or in the
+  earlier voice agent comparison; the writer-call and search times are within about 10% of each other.
 - **The two models do not do identical work.** In the benchmark the new deployment ran the full review model call in 12 of 20
   turns, the old in 8 of 20 (14 of 20 on the new one before the changes). The old model's median traced turn made one model call, the new one's
   made two, so the improvement above is not at the expense of less checking. I did not find why the old deployment skipped the

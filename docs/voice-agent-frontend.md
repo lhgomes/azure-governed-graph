@@ -1,8 +1,9 @@
 # Foundry voice agent as the frontend
 
-Status: **implemented in code and unit-tested; not deployed and not evaluated live.** Nothing here has run against
-Foundry. Members cannot be served in production until the identity gap below is closed; gg-dev uses the stand-in
-described under [Member binding](#member-binding).
+Status: **implemented, unit-tested and deployed on gg-dev with synthetic data; not production-validated.** A live session
+worked end to end on 2026-12-16 (see the observations under [One delivery run](#one-delivery-run)), and its latency was measured
+against the old Voice mode on 2026-12-17 ([Old model against new model: latency](voice-agent-latency.md)). Members cannot be
+served in production until the identity gap below is closed; gg-dev uses the stand-in described under [Member binding](#member-binding).
 
 ## Design
 
