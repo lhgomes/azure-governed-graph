@@ -5,7 +5,7 @@ annelies persona), replayed into both deployments.
 
 ![Where the time goes](img/voice-agent-latency.svg)
 
-The chart is drawn by [draw_latency_chart.py](../scripts/draw_latency_chart.py) from the numbers below.
+The charts are drawn by [draw_latency_chart.py](../scripts/draw_latency_chart.py) from the numbers below.
 
 ## The three flows
 
@@ -57,6 +57,46 @@ flowchart LR
 Inside the orchestrator, one turn on the new deployment logged: topic and route decisions (fast), the member-values call, the
 writer model call (about 3.2 s), then concepts, verdict and answer-quality checks (about 0.5 s), then delivery. These steps run in
 the same orchestrator in both versions.
+
+## The governed turn, step by step
+
+![One governed turn](img/governed-turn-breakdown.svg)
+
+Warm medians over 20 turns of the demo's benchmark mode (3 cold turns behave the same), plus one traced turn:
+
+| Step | New deployment | Old deployment | Notes |
+|---|---|---|---|
+| Load journey and conversation context (Blob) | 1.7 s | 3.1 s | before the workflow starts; storage leases and many small reads |
+| Screening (Content Safety) | 1.1 s | 1.4 s | one call, before anything else |
+| Intent routing (decision model) | 0.15 s | 0.13 s | two decision calls |
+| Search, member values, ranking | 0.4 / 0.03 / 0.05 s | 0.4 / 0.05 / 0.06 s | run in parallel |
+| Writer model call | 1.5 s | 1.5 s | the Foundry agent `gg-counsellor` |
+| Review: second model call plus decision checks | 1.5 s | 0.1 s median (3.1 s at p95) | the old deployment often skipped it |
+| Audit write | 14 ms | 13 ms | the Service Bus audit events go out after the reply |
+| Commit of journey state | 0.2 s | 0.2 s | |
+| **Whole turn in the orchestrator** | **7.5 s** | **8.0 s** | model calls per turn: new 4 to 7, old 3 to 6 |
+
+Stage timers overlap (the model-request timer sits inside the draft and review timers), so the rows do not add up
+to the total; the traced turn is the additive view.
+
+**What this says about your three expectations**
+
+- **The decision model is fast.** Intent routing takes 0.15 s for two decision calls, and the three review checks together take
+  about 0.3 s. They are not the problem.
+- **The audit is not the problem either.** It is a 14 ms write inside the commit, and the Service Bus events are published after the
+  reply. Making it more asynchronous would save almost nothing.
+- **The 7 to 8 s comes from four things in sequence:** about 2 s loading state from Blob storage before any work starts, about 1.1 s
+  of content screening, about 3 s of two sequential `gg-counsellor` model calls (writer, then review), and about 0.4 s of search and
+  commit. Only the last is small.
+
+**Where the time could be taken out, and the limits**
+
+- Load and screening are independent of each other and could overlap, which would save up to about 1.1 s without weakening any gate
+  as long as no model sees the text before screening finishes. Reading less from Blob storage per turn would cut the 1.7 s further.
+- The writer and review calls are the guardrail itself (B2 and the answer review). Skipping or merging the review would change a
+  control, so I would not do that without your decision.
+- The two deployments do not do identical work: the old one made fewer model calls and often skipped the review. I did not find out
+  why, so the old deployment's 8.0 s is not a like-for-like baseline.
 
 ## What this says
 

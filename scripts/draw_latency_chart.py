@@ -1,4 +1,5 @@
-"""Draws docs/img/voice-agent-latency.svg from the measurements taken on 2026-12-17 (see docs/voice-agent-latency.md)."""
+"""Draws docs/img/voice-agent-latency.svg and docs/img/governed-turn-breakdown.svg from the measurements taken on 2026-12-17
+(see docs/voice-agent-latency.md)."""
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img" / "voice-agent-latency.svg"
@@ -76,7 +77,58 @@ def build() -> str:
     return "\n".join(parts)
 
 
+# One median turn (7.8 s) on the new deployment, from its trace: (start, end, colour kind, label)
+TURN = [
+    (0, 2.63, "wait", "load journey + conversation context from Blob storage, checks (stage metric 1.7 s median)"),
+    (2.63, 3.73, "turn", "screening: Content Safety (1.10 s)"),
+    (3.73, 3.88, "stt", "intent (0.15 s)"),
+    (3.89, 4.29, "speech", "Search 0.40 s"),
+    (4.37, 6.16, "turn", "writer: gg-counsellor call 1 (1.79 s)"),
+    (6.29, 7.50, "turn", "review: gg-counsellor call 2 (1.21 s)"),
+    (7.50, 7.80, "relay", "checks, audit, commit"),
+]
+TURN_NOTES = [
+    "Decision-model calls are fast: intent routing 0.15 s for two calls, the three review checks about 0.3 s together.",
+    "Audit: the write is 14 ms and sits in the commit; the Service Bus audit events are sent after the reply is released.",
+    "Member values 0.07 s and ranking 0.05 s run in parallel with Search. Warm medians over 20 turns: orchestration 7.5 s on the new "
+    "deployment, 8.0 s on the old.",
+]
+
+
+def build_turn() -> str:
+    px, x0, w = 110, 40, 1130
+    height = 330
+    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{height}" viewBox="0 0 {w} {height}">',
+             f'<rect width="{w}" height="{height}" fill="#ffffff"/>',
+             text(20, 30, "One governed turn, call by call (7.8 s, median turn on the new deployment)", 18, "bold"),
+             text(20, 52, "ILLUSTRATIVE - synthetic data. From the turn's trace in Application Insights, 2026-12-17.", 12, fill="#555")]
+    for s in range(0, 9):
+        x = x0 + s * px
+        parts.append(f'<line x1="{x}" y1="76" x2="{x}" y2="{height - 120}" stroke="#e3e6ea" stroke-width="1"/>')
+        parts.append(text(x, 70, f"{s} s", 11, fill="#777", anchor="middle"))
+    rows = [(i, seg) for i, seg in enumerate(TURN)]
+    for i, (start, end, kind, label) in rows:
+        y = 84 + i * 14
+        parts.append(f'<rect x="{x0 + start * px:.1f}" y="{y}" width="{(end - start) * px:.1f}" height="12" rx="2" fill="{COLORS[kind]}"/>')
+        lx = x0 + end * px + 6
+        anchor = "start"
+        if lx + len(label) * 6 > w - 10:
+            lx, anchor = x0 + start * px - 6, "end"
+        parts.append(text(lx, y + 10, label, 11, fill="#333", anchor=anchor))
+    for j, note in enumerate(TURN_NOTES):
+        parts.append(text(20, height - 90 + j * 18, note, 11.5, fill="#444"))
+    ly = height - 28
+    for j, (kind, name) in enumerate([("wait", "before the workflow starts"), ("turn", "screening and model calls"),
+                                      ("stt", "intent (decision model)"), ("speech", "lookups"), ("relay", "checks, audit, commit")]):
+        x = 20 + j * 225
+        parts.append(f'<rect x="{x}" y="{ly}" width="14" height="14" rx="2" fill="{COLORS[kind]}"/>')
+        parts.append(text(x + 20, ly + 12, name, 11.5))
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
 if __name__ == "__main__":
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(build(), encoding="utf-8")
+    OUT.with_name("governed-turn-breakdown.svg").write_text(build_turn(), encoding="utf-8")
     print(OUT)

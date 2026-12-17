@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1130" height="330" viewBox="0 0 1130 330">
+<rect width="1130" height="330" fill="#ffffff"/>
+<text x="20" y="30" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="bold" fill="#222" text-anchor="start">One governed turn, call by call (7.8 s, median turn on the new deployment)</text>
+<text x="20" y="52" font-family="Segoe UI, Arial, sans-serif" font-size="12" font-weight="normal" fill="#555" text-anchor="start">ILLUSTRATIVE - synthetic data. From the turn's trace in Application Insights, 2026-12-17.</text>
+<line x1="40" y1="76" x2="40" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="40" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">0 s</text>
+<line x1="150" y1="76" x2="150" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="150" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">1 s</text>
+<line x1="260" y1="76" x2="260" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="260" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">2 s</text>
+<line x1="370" y1="76" x2="370" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="370" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">3 s</text>
+<line x1="480" y1="76" x2="480" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="480" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">4 s</text>
+<line x1="590" y1="76" x2="590" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="590" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">5 s</text>
+<line x1="700" y1="76" x2="700" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="700" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">6 s</text>
+<line x1="810" y1="76" x2="810" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="810" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">7 s</text>
+<line x1="920" y1="76" x2="920" y2="210" stroke="#e3e6ea" stroke-width="1"/>
+<text x="920" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#777" text-anchor="middle">8 s</text>
+<rect x="40.0" y="84" width="289.3" height="12" rx="2" fill="#9aa5b1"/>
+<text x="335.3" y="94" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">load journey + conversation context from Blob storage, checks (stage metric 1.7 s median)</text>
+<rect x="329.3" y="98" width="121.0" height="12" rx="2" fill="#e0833a"/>
+<text x="456.3" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">screening: Content Safety (1.10 s)</text>
+<rect x="450.3" y="112" width="16.5" height="12" rx="2" fill="#4f8fd6"/>
+<text x="472.8" y="122" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">intent (0.15 s)</text>
+<rect x="467.9" y="126" width="44.0" height="12" rx="2" fill="#4aa56b"/>
+<text x="517.9" y="136" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">Search 0.40 s</text>
+<rect x="520.7" y="140" width="196.9" height="12" rx="2" fill="#e0833a"/>
+<text x="723.6" y="150" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">writer: gg-counsellor call 1 (1.79 s)</text>
+<rect x="731.9" y="154" width="133.1" height="12" rx="2" fill="#e0833a"/>
+<text x="871.0" y="164" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">review: gg-counsellor call 2 (1.21 s)</text>
+<rect x="865.0" y="168" width="33.0" height="12" rx="2" fill="#c94f4f"/>
+<text x="904.0" y="178" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="normal" fill="#333" text-anchor="start">checks, audit, commit</text>
+<text x="20" y="240" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#444" text-anchor="start">Decision-model calls are fast: intent routing 0.15 s for two calls, the three review checks about 0.3 s together.</text>
+<text x="20" y="258" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#444" text-anchor="start">Audit: the write is 14 ms and sits in the commit; the Service Bus audit events are sent after the reply is released.</text>
+<text x="20" y="276" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#444" text-anchor="start">Member values 0.07 s and ranking 0.05 s run in parallel with Search. Warm medians over 20 turns: orchestration 7.5 s on the new deployment, 8.0 s on the old.</text>
+<rect x="20" y="302" width="14" height="14" rx="2" fill="#9aa5b1"/>
+<text x="40" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">before the workflow starts</text>
+<rect x="245" y="302" width="14" height="14" rx="2" fill="#e0833a"/>
+<text x="265" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">screening and model calls</text>
+<rect x="470" y="302" width="14" height="14" rx="2" fill="#4f8fd6"/>
+<text x="490" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">intent (decision model)</text>
+<rect x="695" y="302" width="14" height="14" rx="2" fill="#4aa56b"/>
+<text x="715" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">lookups</text>
+<rect x="920" y="302" width="14" height="14" rx="2" fill="#c94f4f"/>
+<text x="940" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" font-weight="normal" fill="#222" text-anchor="start">checks, audit, commit</text>
+</svg>
