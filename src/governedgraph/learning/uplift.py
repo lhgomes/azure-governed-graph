@@ -28,7 +28,7 @@ class ArmOutcome:
             raise ValueError("invalid evaluation-window aggregate counts")
 
     @classmethod
-    def from_dict(cls, payload: dict) -> "ArmOutcome":
+    def from_dict(cls, payload: dict) -> ArmOutcome:
         return _strict(cls, payload)
 
     @property

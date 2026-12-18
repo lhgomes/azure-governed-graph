@@ -61,6 +61,12 @@ An ordinary missing/invalid state or an unauthorized fallback remains
 unusable and should escalate through the existing B9 path. The control arm
 retains its original approved expert ranking behavior.
 
+The uplift check runs on every evaluation, including while a window is open.
+It applies a strict board-set safety z against a fixed share of control-arm
+performance; a confident breach invokes the kill switch and static rollback
+before window close. This detection-and-revert rule is CLUCB-style, not a
+formal anytime-valid bound. See [related work row 3](related-work.md).
+
 The P2 signing stage signs the exact expert baseline alongside the
 learned candidate and publishes both under the same conditional operation.
 Existing deployments with no stored `static` snapshot require a successful

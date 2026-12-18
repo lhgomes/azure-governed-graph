@@ -1,7 +1,8 @@
 """B6 + worked example: S2 suspended (gap 26 pts), S5 promoted to rank 1."""
+from strategy_doubles import COHORTS, local_strategy_service, run_cycle
+
 from governedgraph.agents.fairness_explainability import FairnessExplainabilityAgent, run_cohort_audit
 from governedgraph.learning.ranking_pipeline import load_thresholds
-from strategy_doubles import COHORTS, local_strategy_service, run_cycle
 
 KEY = "first_contact|transition_impact_question|voice|standard"
 

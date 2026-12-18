@@ -1,7 +1,6 @@
 """Read-only, demographic-free projections of governed Azure evidence."""
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass
 
 from governedgraph.common.config import DATA_DIR, settings
@@ -58,8 +57,9 @@ class Context:
 
     @classmethod
     def load(cls) -> Context:
+        from governedgraph.learning.thresholds import load_validated_thresholds
         return cls(Catalogue.load(), load_json(DATA_DIR / "catalogue" / "expert_priors_v1.json"),
-                   load_json(DATA_DIR / "fairness" / "thresholds_v1.json"), settings.control_arm_share)
+                   load_validated_thresholds(), settings.control_arm_share)
 
 
 def build_overview(context: Context, state: dict, *, mode: str, cases: list[dict], decisions: list[dict],
@@ -101,6 +101,8 @@ def build_overview(context: Context, state: dict, *, mode: str, cases: list[dict
         "state": state, "rankings": rankings, "always_available": ["S6"], "effective_pauses": pauses,
         "control_arm_share": context.control_share,
         "thresholds": pick(context.thresholds, "threshold_version min_sample_per_strategy max_rank_shift_per_cycle "
-                           "min_cell_size max_cohort_gap_pts exploration_rate"),
+                           "min_cell_size max_cohort_gap_pts exploration_rate swap_confidence "
+                           "safety_floor_fraction safety_z safety_min_interactions_per_arm "
+                           "cohort_ci_z segment_warning_gap_pts segment_warning_z segment_min_interactions"),
         "cases": cases, "decisions": decisions, "learning": learning, "actions": actions,
     }

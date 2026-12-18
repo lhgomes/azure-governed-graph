@@ -22,6 +22,7 @@ fairness audit may veto for everyone.
 | **P2 isolated learning** | Re-rank approved strategies from immutable aggregate counts, audit cohorts for fairness, apply tiered approval, publish a signed snapshot | Yes, bounded |
 
 Raw conversations and telemetry cannot directly modify approved prompts, templates, models or the catalogue, or retrain a model (B4). P2 reads aggregates only. A **separate daily gap-review job** may analyze eligible declined explanations (including short-lived redacted member wording sent to a tool-free Foundry agent) to prepare **inert owner-reviewed proposals**; it does not feed bounded ranking or publish changes itself. The owner can approve a passage or an explanation style using an existing approved pattern, subject to the governed release paths.
+Evidence-gated ranking pins strategies with missing or thin evidence and permits only confidence-backed adjacent swaps. With exploration disabled, a low-ranked strategy may never reach the minimum sample, so it stays where it is by design; enabling bounded exploration is a board decision.
 This does not prohibit operational conversation memory: authenticated customers
 can continue across contacts using their own screened, accepted Foundry dialogue.
 Only the most recent 20 completed turns are retained as conversation context;

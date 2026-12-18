@@ -156,6 +156,7 @@ integration or production acceptance. See the [limits to state with any result](
 | [Getting started](docs/getting-started.md) | Run it, how one answer is produced, glossary, repository map |
 | [Adopting GovernedGraph](docs/adopting.md) | Build on your own domain |
 | [Framework concepts](docs/framework.md) | Planes, roles, components, limits |
+| [Related work](docs/related-work.md) | Published principles applied by GovernedGraph and their limits |
 
 | Go deeper | |
 |---|---|
@@ -175,6 +176,20 @@ integration or production acceptance. See the [limits to state with any result](
 | [Demo runbook](examples/pension_wtp/docs/demo-runbook.md) | Authorized Azure synthetic presenter with live AI persona role play and presenter take-over, channel probes and recovery |
 | [Member authentication](examples/pension_wtp/docs/api/member-authentication.md), [handover integration](examples/pension_wtp/docs/api/contact-centre.md) | Sample integration contracts |
 
+## Related research and industry practice
+
+GovernedGraph applies the following published ideas; they inform the design and are not validation of it.
+
+- [Safe policy improvement](docs/related-work.md#references): SPIBB-style baseline bootstrapping and high-confidence policy improvement.
+- [Laroche et al. SPIBB](docs/related-work.md#references) [1]; Nadjahi et al. soft-SPIBB-style baseline bootstrapping [2].
+- [Thomas et al. high-confidence improvement](docs/related-work.md#references) [3].
+- [Kazerouni et al. conservative contextual bandits](docs/related-work.md#references) [4].
+- [Solatorio proof-carrying numbers](docs/related-work.md#references) [5].
+- [Torroba Hennigen et al. symbolic references](docs/related-work.md#references) [6].
+- [Veale and Binns fairness without sensitive runtime data](docs/related-work.md#references) [7].
+- [Braze intelligent selection](docs/related-work.md#references) [8].
+- [Optimizely multi-armed bandit optimization](docs/related-work.md#references) [9].
+
 ## External references
 
 These primary sources provide technical and domain context; they are not independent validation of GovernedGraph or evidence of regulatory compliance.
@@ -184,7 +199,7 @@ These primary sources provide technical and domain context; they are not indepen
 - [NIST — AI Risk Management Framework](https://www.nist.gov/itl/ai-risk-management-framework): AI risk governance context, including the generative AI profile.
 - [Rijksoverheid — Transition to the new Dutch pension system](https://www.rijksoverheid.nl/themas/werk/pensioen/overgang-naar-nieuwe-pensioenstelsel): pension-domain context. See the [public-source register](examples/pension_wtp/data/content/public_sources_v1.json) for individual passage provenance and review limitations.
 
-References checked 30 November 2026.
+References checked 18 December 2026.
 
 ## Licence
 

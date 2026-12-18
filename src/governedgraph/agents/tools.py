@@ -10,11 +10,12 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from time import perf_counter
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
+from time import perf_counter
 from typing import TYPE_CHECKING
 
+from governedgraph.agents.conversation_context import ConversationMessage, reference_messages
 from governedgraph.common import domain
 from governedgraph.common.contracts import (
     DecisionEvidence,
@@ -24,9 +25,8 @@ from governedgraph.common.contracts import (
     StrategyResponse,
 )
 from governedgraph.common.tracing import traceparent
-from governedgraph.agents.conversation_context import ConversationMessage, reference_messages
-from governedgraph.observability import operation
 from governedgraph.guardrails.prompt_safety import ContentSafetyError
+from governedgraph.observability import operation
 from governedgraph.orchestrator.state_machine import Journey
 from governedgraph.strategy_service.catalogue import ESCALATION_STRATEGY
 

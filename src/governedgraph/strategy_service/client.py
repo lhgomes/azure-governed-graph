@@ -23,7 +23,8 @@ class StrategyAdminClient:
         self.http = httpx.Client(base_url=settings.strategy_admin_url.rstrip("/") + "/", timeout=30)
         self.catalogue = Catalogue.load()
         self.priors = load_json(DATA_DIR / "catalogue" / "expert_priors_v1.json")
-        self.thresholds = load_json(DATA_DIR / "fairness" / "thresholds_v1.json")
+        from governedgraph.learning.thresholds import load_validated_thresholds
+        self.thresholds = load_validated_thresholds()
         self.current = None
         self.protective_only = protective_only
         if not protective_only:

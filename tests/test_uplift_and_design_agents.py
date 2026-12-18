@@ -1,10 +1,10 @@
 """B10 kill switch logic and design-depth agent boundaries."""
 import pytest
 
+from governedgraph.learning.uplift import ArmOutcome, evaluate_uplift
 from pension_wtp.agents.adoption_guide import AdoptionGuide
 from pension_wtp.agents.event_processing import EventProcessingAgent
 from pension_wtp.agents.transition_calculation import TransitionCalculationAgent
-from governedgraph.learning.uplift import ArmOutcome, evaluate_uplift
 
 
 def test_kill_switch_when_window_closes_without_uplift():

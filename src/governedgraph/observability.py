@@ -1,13 +1,13 @@
 """Content-free operational evidence, never a source of runtime learning."""
 from __future__ import annotations
 
-from contextlib import contextmanager
-from datetime import datetime, timezone
 import hashlib
 import logging
 import math
 import os
 import re
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from threading import Lock
 from typing import Literal
 
@@ -23,7 +23,9 @@ FIELDS = {
     "state", "arm", "duration_ms", "escalated", "numeric_fidelity_passed",
     "strategy_id", "acknowledgement_ms", "substantive_ms", "complete_audio_ms",
     "usage_complete",
-    "window_id", "fcr_uplift_pts", "repeat_reduction_pts", "decision",
+    "window_id", "fcr_uplift_pts", "repeat_reduction_pts", "decision", "reason",
+    "journey_state", "intent", "dimension", "segment", "interactions",
+    "segment_fcr_pct", "rest_fcr_pct", "gap_pts", "z",
     "occurred_at",
     "snapshot_id", "suspended_ids",
 }
@@ -49,9 +51,9 @@ def configure_events() -> None:
             raise ValueError("Entra-authenticated Application Insights routing is required")
         from azure.identity import DefaultAzureCredential
         from azure.monitor.opentelemetry.exporter import AzureMonitorLogExporter
-        from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
         from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        from opentelemetry.sdk.resources import Resource
 
         provider = LoggerProvider(resource=Resource.create(
             {"service.name": os.getenv("GOVERNEDGRAPH_SERVICE_NAME", "gg-orchestrator")}))
@@ -82,7 +84,7 @@ def emit(name: str, **fields) -> None:
            or isinstance(value, float) and not math.isfinite(value) for value in fields.values()):
         raise ValueError("invalid telemetry scalar")
     if "occurred_at" not in fields:
-        fields["occurred_at"] = datetime.now(timezone.utc).isoformat()
+        fields["occurred_at"] = datetime.now(UTC).isoformat()
     instant = datetime.fromisoformat(fields["occurred_at"])
     if instant.tzinfo is None or instant.utcoffset() is None:
         raise ValueError("telemetry timestamp requires a timezone")
@@ -118,9 +120,10 @@ def headers(journey_id: str, parent: str = "") -> dict[str, str]:
 
 @contextmanager
 def operation(journey_id: str, name: str, *, agent_name: str, parent: str = "", server: bool = False):
-    from governedgraph.agents.foundry_tracing import configure_tracing, journey_trace_id, _journey
     from opentelemetry import trace
     from opentelemetry.context import Context
+
+    from governedgraph.agents.foundry_tracing import _journey, configure_tracing, journey_trace_id
 
     provider = configure_tracing()
     trace_id = journey_trace_id(journey_id)
