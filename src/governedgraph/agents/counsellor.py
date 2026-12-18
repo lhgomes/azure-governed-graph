@@ -633,6 +633,8 @@ class Counsellor:
         reason = "numeric-fidelity or steering gate failed"
         if from_model:
             draft = self._grounded_text(draft)
+            if draft:
+                trace.released_prebinding_draft = draft
         for index, candidate in enumerate((draft, template)):
             if not candidate:
                 continue

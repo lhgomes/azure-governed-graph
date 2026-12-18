@@ -56,6 +56,8 @@ class Trace:
     decline_reason: str = ""
     # How the approved sources bear out the member's restatement of the last answer; empty when none was made.
     restatement: str = ""
+    # Transient pre-binding draft text; never serialized to audit, logs or contracts.
+    released_prebinding_draft: str = field(default="", repr=False)
 
     def note(self, stage: str, result: str, issues: list[str] | tuple[str, ...] = ()) -> None:
         """Content-free turn evidence: closed codes only, never member or answer text."""
