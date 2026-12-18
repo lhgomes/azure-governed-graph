@@ -63,3 +63,23 @@ def test_any_other_number_stays_blocked_even_when_approved_content_has_figures(t
 def test_nothing_is_allowed_without_approved_content():
     assert numeric_fidelity.untraceable_literals("It ends on 1 January 2028.", []) == ["1 January 2028"]
     assert numeric_fidelity.untraceable_literals("No figures here, and placeholders are removed first.", []) == []
+
+
+@pytest.mark.parametrize("text", [
+    "That is about twenty-five percent less.",
+    "You would receive roughly two thousand euros a year.",
+    "It is one hundred and fifty euros.",
+    "It takes three months.",
+    "It takes one month.",
+    "About half of your pension moves.",
+    "Ongeveer vijfentwintig procent minder.",
+    "U krijgt tweeduizend euro per jaar.",
+    "Het gaat om honderdvijftig euro.",
+    "Dat duurt drie maanden.",
+    "Ongeveer de helft van uw pensioen.",
+    "Het kost één euro.",
+    "Een bedrag van drieëntwintig euro.",
+    "Twee miljoen deelnemers.",
+])
+def test_spelled_quantities_are_blocked(text):
+    assert numeric_fidelity.untraceable_literals(text, [])

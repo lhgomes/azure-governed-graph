@@ -9,12 +9,12 @@ approved task-specific fallback or an explicit answer-failure acknowledgment wit
 """
 from __future__ import annotations
 
-import re
 import json
 import logging
-import uuid
-import time
 import os
+import re
+import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import asdict, dataclass, field
@@ -23,13 +23,21 @@ from governedgraph.agents.clients import default_strategy_client, default_values
 from governedgraph.agents.tools import CounsellorTools
 from governedgraph.common.config import DATA_DIR, settings
 from governedgraph.common.contracts import (
-    AnswerDraft, AnswerReview, ExplanationContext, IntentDecision, UnderstandingDecision, event_timestamp,
+    AnswerDraft,
+    AnswerReview,
+    ExplanationContext,
+    IntentDecision,
+    UnderstandingDecision,
+    event_timestamp,
 )
-from governedgraph.common.domain import (
-    mentions_own_sources, message, prompt as domain_prompt, without_source_talk)
+from governedgraph.common.domain import mentions_own_sources, message, without_source_talk
+from governedgraph.common.domain import prompt as domain_prompt
 from governedgraph.common.io import load_json
 from governedgraph.explainability.declined_questions import (
-    CAPTURED_REASONS, MAX_CHARS, DeclinedQuestion, default_question_store,
+    CAPTURED_REASONS,
+    MAX_CHARS,
+    DeclinedQuestion,
+    default_question_store,
 )
 from governedgraph.explainability.store import default_store
 from governedgraph.guardrails import numeric_fidelity
@@ -155,7 +163,7 @@ class TurnResult:
 class _Reply(Exception):
     """Ends the explanation path early with a finished reply."""
 
-    def __init__(self, result: "TurnResult"):
+    def __init__(self, result: TurnResult):
         super().__init__("reply")
         self.result = result
 
@@ -292,8 +300,8 @@ class Counsellor:
 
     # ---- one member turn ----
     def handle(self, utterance: str) -> TurnResult:
-        from governedgraph.agents.foundry_tracing import journey_span
         from governedgraph.agents.azure_safety import AzurePromptShields
+        from governedgraph.agents.foundry_tracing import journey_span
 
         if not isinstance(self.screen, AzurePromptShields):
             raise RuntimeError("hosted runtime requires fail-closed Prompt Shields")
@@ -633,6 +641,8 @@ class Counsellor:
         reason = "numeric-fidelity or steering gate failed"
         if from_model:
             draft = self._grounded_text(draft)
+            if draft:
+                trace.released_prebinding_draft = draft
         for index, candidate in enumerate((draft, template)):
             if not candidate:
                 continue

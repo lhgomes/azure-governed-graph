@@ -1,7 +1,14 @@
 """B5: bounded continuous ranking of already-approved strategies only."""
-from governedgraph.learning.ranking_pipeline import bounded_reorder, compute_candidates, load_outcome_aggregates, load_thresholds, max_shift
-from governedgraph.strategy_service.catalogue import Catalogue
 from strategy_doubles import pinned_outcomes
+
+from governedgraph.learning.ranking_pipeline import (
+    bounded_reorder,
+    compute_candidates,
+    load_outcome_aggregates,
+    load_thresholds,
+    max_shift,
+)
+from governedgraph.strategy_service.catalogue import Catalogue
 
 
 def test_b3_b5_second_contact_has_separate_eligible_priors_without_first_contact_outcomes(tmp_path):
@@ -101,8 +108,9 @@ def test_runtime_aggregates_reject_cohort_columns(tmp_path):
 def test_sparse_snapshot_retains_learned_orders_and_explicit_empty_rankings(tmp_path):
     from dataclasses import replace
 
-    from governedgraph.learning.pipeline_steps import previous_rankings
     from strategy_doubles import local_strategy_service, run_cycle
+
+    from governedgraph.learning.pipeline_steps import previous_rankings
 
     service = local_strategy_service(tmp_path)
     run_cycle(service)
@@ -122,9 +130,10 @@ def test_sparse_snapshot_retains_learned_orders_and_explicit_empty_rankings(tmp_
 def test_sparse_snapshot_publishes_already_approved_chat_priors_without_outcomes(tmp_path):
     from dataclasses import replace
 
+    from strategy_doubles import local_strategy_service, run_cycle
+
     from governedgraph.learning.pipeline_steps import previous_rankings
     from governedgraph.strategy_service.snapshot import sign_snapshot
-    from strategy_doubles import local_strategy_service, run_cycle
 
     service = local_strategy_service(tmp_path, control_share=0)
     run_cycle(service)
@@ -156,8 +165,9 @@ def test_sparse_snapshot_publishes_already_approved_chat_priors_without_outcomes
 
 def test_b3_b5_english_chat_has_signed_approved_priors_without_borrowing_standard_outcomes(tmp_path, monkeypatch):
     from counsellor_doubles import install, new_session
-    from governedgraph.learning.pipeline_steps import previous_rankings
     from strategy_doubles import local_strategy_service, run_cycle
+
+    from governedgraph.learning.pipeline_steps import previous_rankings
 
     install(monkeypatch, tmp_path)
     service = local_strategy_service(tmp_path, control_share=0)
@@ -180,3 +190,74 @@ def test_b3_b5_english_chat_has_signed_approved_priors_without_borrowing_standar
     assert counsellor.tools.trace.ranked.signature_valid
     assert "S2" in counsellor.tools.trace.ranked.suspended
     assert "S2" not in answer.ranked
+
+
+def test_b5_no_evidence_no_move_when_all_equal():
+    from governedgraph.learning.ranking_pipeline import StrategyEvidence, evidence_gated_reorder
+
+    evidence = {
+        "S1": StrategyEvidence("S1", 2000, 1100, 900),
+        "S2": StrategyEvidence("S2", 1000, 550, 450),
+        "S3": StrategyEvidence("S3", 120, 66, 54),
+        "S5": StrategyEvidence("S5", 800, 440, 360),
+    }
+    order, pinned = evidence_gated_reorder(
+        ["S1", "S2", "S3", "S4", "S5"], evidence,
+        min_sample=300, max_shift=2, swap_confidence=0.95,
+    )
+    assert order == ["S1", "S2", "S3", "S4", "S5"]
+    assert pinned == ["S3", "S4"]
+
+
+def test_b5_identical_evidence_keeps_any_starting_order():
+    from governedgraph.learning.ranking_pipeline import StrategyEvidence, evidence_gated_reorder
+
+    evidence = {sid: StrategyEvidence(sid, 1500, 900, 600) for sid in ("S1", "S2", "S3", "S4", "S5")}
+    for previous in (
+        ["S1", "S2", "S3", "S4", "S5"],
+        ["S5", "S4", "S3", "S2", "S1"],
+        ["S3", "S1", "S5", "S2", "S4"],
+    ):
+        order, pinned = evidence_gated_reorder(
+            previous, evidence, min_sample=300, max_shift=2, swap_confidence=0.95,
+        )
+        assert order == previous
+        assert pinned == []
+
+
+def test_b5_clear_improvement_moves_up():
+    from governedgraph.learning.ranking_pipeline import StrategyEvidence, evidence_gated_reorder, prob_better
+
+    evidence = {
+        "S1": StrategyEvidence("S1", 2000, 1100, 900),
+        "S2": StrategyEvidence("S2", 400, 248, 152),
+        "S3": StrategyEvidence("S3", 1000, 550, 450),
+        "S4": StrategyEvidence("S4", 1000, 550, 450),
+        "S5": StrategyEvidence("S5", 1000, 550, 450),
+    }
+    order, pinned = evidence_gated_reorder(
+        ["S1", "S2", "S3", "S4", "S5"], evidence,
+        min_sample=300, max_shift=2, swap_confidence=0.95,
+    )
+    assert order == ["S2", "S1", "S3", "S4", "S5"]
+    assert pinned == []
+    assert prob_better(evidence["S2"], evidence["S1"]) > 0.99
+
+
+def test_b5_small_difference_does_not_move():
+    from governedgraph.learning.ranking_pipeline import StrategyEvidence, evidence_gated_reorder, prob_better
+
+    evidence = {
+        "S1": StrategyEvidence("S1", 2000, 1100, 900),
+        "S2": StrategyEvidence("S2", 400, 232, 168),
+        "S3": StrategyEvidence("S3", 1000, 550, 450),
+        "S4": StrategyEvidence("S4", 1000, 550, 450),
+        "S5": StrategyEvidence("S5", 1000, 550, 450),
+    }
+    order, pinned = evidence_gated_reorder(
+        ["S1", "S2", "S3", "S4", "S5"], evidence,
+        min_sample=300, max_shift=2, swap_confidence=0.95,
+    )
+    assert order == ["S1", "S2", "S3", "S4", "S5"]
+    assert pinned == []
+    assert prob_better(evidence["S2"], evidence["S1"]) < 0.95

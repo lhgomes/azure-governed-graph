@@ -394,6 +394,11 @@ add strategies, alter content, change prompts or train models. Confirmed
 understanding, pending outcomes and eligible observation-window evidence remain
 distinct. Projection is idempotent; missing or unconfirmed outcomes are not
 invented as successes or failures. Selected-style test journeys are excluded.
+Strategies with missing or thin evidence keep their exact expert position.
+Only adjacent well-evidenced strategies pass by board-set confidence, with a
+hard cycle shift cap. [Related work](related-work.md) describes the evidence
+and conservative-practice sources; these rows are not evidence that their
+published guarantees carry over.
 See [feedback and rollback](governed-feedback-and-rollback.md) for attribution
 limits and optional outcome prompts.
 
@@ -416,7 +421,9 @@ Tier 0 permits bounded automatic adjustments. Tier 1 uses agentic assurance.
 Material changes require human Tier 2 approval. The expert control arm remains
 static, and aggregate uplift monitoring can freeze treatment and revert to its
 signed expert baseline. Publication alone is not proof that the graph beats
-the control.
+the control. Every uplift evaluation also checks a board-set safety floor
+against the control; a confident breach freezes and reverts treatment before
+window close using a strict z, not a formal anytime-valid bound.
 
 ## Identity and network isolation
 
@@ -538,12 +545,12 @@ Guidance-not-advice and opening AI disclosure apply across the runtime.
 | Boundary | Enforcement | Regression source |
 |---|---|---|
 | B1: deterministic authority | [Values tools](../src/governedgraph/agents/tools.py), [history number masking](../src/governedgraph/agents/conversation_context.py), [sample facade](../examples/pension_wtp/member_values_api) | [Values facade](../tests/test_member_values_facade.py), [customer continuity](../tests/test_customer_continuity.py) |
-| B2: no AI calculations | [Placeholder binding](../src/governedgraph/guardrails/binding.py), [numeric fidelity](../src/governedgraph/guardrails/numeric_fidelity.py) | [Numeric fidelity](../tests/test_numeric_fidelity.py), [Foundry output](../tests/test_foundry_counsellor.py) |
+| B2: no AI calculations | [Placeholder binding](../src/governedgraph/guardrails/binding.py), [numeric fidelity](../src/governedgraph/guardrails/numeric_fidelity.py), [placeholder selection](../src/governedgraph/evaluators.py) | [Numeric fidelity](../tests/test_numeric_fidelity.py), [placeholder selection](../tests/test_placeholder_selection.py), [Foundry output](../tests/test_foundry_counsellor.py) |
 | B3: approved strategies only | [Strategy Service](../src/governedgraph/strategy_service/service.py), [source upgrades](../src/governedgraph/strategy_service/source_upgrade.py), [host tools](../src/governedgraph/agents/tools.py) | [Signed Azure state](../tests/test_strategy_azure.py), [owner catalogue/content publication](../tests/test_admin_proposals.py), [upgrade gates](../tests/test_bootstrap.py) |
 | B4: no conversation-to-behavior path | [Closed aggregates](../src/governedgraph/common/contracts.py), [feedback projection](../src/governedgraph/learning/feedback.py), [gap review](../src/governedgraph/learning/gap_review.py) | [Ranking inputs](../tests/test_ranking_bounds.py), [learning feedback](../tests/test_learning_feedback.py), [gap review](../tests/test_gap_review.py) |
-| B5: bounded reorder-only learning | [Ranking pipeline](../src/governedgraph/learning/ranking_pipeline.py) | [Ranking bounds](../tests/test_ranking_bounds.py) |
-| B6: fairness veto for everyone | [Fairness agent](../src/governedgraph/agents/fairness_explainability.py), [read-time overlays](../src/governedgraph/strategy_service/service.py) | [Fairness veto](../tests/test_fairness_veto.py), [Azure overlays](../tests/test_strategy_azure.py) |
-| B7: no runtime demographics | [Closed contracts](../src/governedgraph/common/contracts.py), [customer context boundary](../src/governedgraph/orchestrator/continuity.py), [APIM policy](../infra/policies/strategy-request.xml) | [Demographic rejection](../tests/test_contracts_no_demographics.py), [customer isolation](../tests/test_customer_continuity.py) |
+| B5: bounded reorder-only learning | [Evidence-gated ranking](../src/governedgraph/learning/ranking_pipeline.py), [related baseline work](related-work.md) | [Ranking bounds](../tests/test_ranking_bounds.py) |
+| B6: fairness veto for everyone | [Fairness agent](../src/governedgraph/agents/fairness_explainability.py), [segment warning](../src/governedgraph/learning/segment_watch.py), [read-time overlays](../src/governedgraph/strategy_service/service.py) | [Fairness veto](../tests/test_fairness_veto.py), [segment watch](../tests/test_segment_watch.py), [Azure overlays](../tests/test_strategy_azure.py) |
+| B7: no runtime demographics | [Closed contracts](../src/governedgraph/common/contracts.py), [segment aggregate-only watch](../src/governedgraph/learning/segment_watch.py), [customer context boundary](../src/governedgraph/orchestrator/continuity.py), [APIM policy](../infra/policies/strategy-request.xml) | [Demographic rejection](../tests/test_contracts_no_demographics.py), [segment watch](../tests/test_segment_watch.py), [customer isolation](../tests/test_customer_continuity.py) |
 | B8: human material-change approval | [Tier routing](../src/governedgraph/learning/run_cycle.py), [assurance committee](../src/governedgraph/learning/assurance_committee.py), [Strategy Service](../src/governedgraph/strategy_service/service.py), [signed source upgrade](../src/governedgraph/strategy_service/bootstrap.py), [proposal decisions](../src/governedgraph/admin/proposals.py) | [Proposal decisions](../tests/test_admin_proposals.py), [Reinstatement](../tests/test_strategy_service.py), [owner decisions](../tests/test_admin_owners.py), [upgrade gates](../tests/test_bootstrap.py) |
 | B9: human help always available | [State machine](../src/governedgraph/orchestrator/state_machine.py), [escalation tools](../src/governedgraph/agents/tools.py), [closed intent routing](../src/governedgraph/agents/decision_agents.py) | [Every-state escalation](../tests/test_state_machine.py), [durable handover](../tests/test_durable_orchestrator.py), [Decision model checks](../tests/test_decision_agents.py) |
-| B10: continuous governed control | [Arm assignment](../src/governedgraph/strategy_service/service.py), [uplift kill switch](../src/governedgraph/learning/uplift.py) | [Uplift](../tests/test_uplift_and_design_agents.py), [signed static rollback](../tests/test_governed_static_contracts.py) |
+| B10: continuous governed control | [Arm assignment](../src/governedgraph/strategy_service/service.py), [uplift kill switch](../src/governedgraph/learning/uplift.py), [related conservative-floor work](related-work.md) | [Uplift](../tests/test_uplift_and_design_agents.py), [signed static rollback](../tests/test_governed_static_contracts.py) |

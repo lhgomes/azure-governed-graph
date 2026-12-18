@@ -11,9 +11,9 @@ from tempfile import TemporaryDirectory
 from governedgraph.agents.fairness_explainability import AuditReport, FairnessExplainabilityAgent
 from governedgraph.common.config import settings
 from governedgraph.common.contracts import RequestKey
-from governedgraph.learning.ranking_pipeline import load_outcome_aggregates, load_thresholds
 from governedgraph.learning.feedback import FeedbackManifest
 from governedgraph.learning.feedback_store import snapshot_name
+from governedgraph.learning.ranking_pipeline import load_outcome_aggregates, load_thresholds
 from governedgraph.strategy_service.client import StrategyAdminClient
 
 WATERMARK = "ILLUSTRATIVE - synthetic data"
@@ -146,7 +146,7 @@ class BlobLearningInputs:
 
         from azure.core.exceptions import ResourceExistsError
 
-        if kind not in {"tier1", "uplift"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identifier):
+        if kind not in {"tier1", "uplift", "segment_watch"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identifier):
             raise ValueError("invalid learning evidence identity")
         encoded = json.dumps({"watermark": WATERMARK, **payload}, sort_keys=True).encode()
         blob = self.private.get_blob_client("learning-evidence", f"{kind}/{identifier}.json")

@@ -75,7 +75,8 @@ class StrategyService:
         self._source_compatibility = catalogue is None
         self.catalogue_release: dict | None = None
         self.catalogue_pending: dict | None = None
-        self.thresholds = load_json(DATA_DIR / "fairness" / "thresholds_v1.json")
+        from governedgraph.learning.thresholds import load_validated_thresholds
+        self.thresholds = load_validated_thresholds()
         self.signer = signer or default_signer()
         self.state_dir = state_dir or settings.run_dir / "strategy_service"
         self.control_share = settings.control_arm_share if control_share is None else control_share

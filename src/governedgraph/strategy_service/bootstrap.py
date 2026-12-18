@@ -9,6 +9,7 @@ from dataclasses import asdict
 
 from governedgraph.common.config import DATA_DIR, settings
 from governedgraph.common.io import load_json
+from governedgraph.learning.thresholds import load_validated_thresholds
 from governedgraph.strategy_service.catalogue import Catalogue
 from governedgraph.strategy_service.service import SnapshotRejected, StrategyService
 from governedgraph.strategy_service.snapshot import (
@@ -100,7 +101,7 @@ def main() -> None:
         signer = default_signer(signing=True)
         snapshot = expert_snapshot(
             Catalogue.load(), load_json(DATA_DIR / "catalogue/expert_priors_v1.json"),
-            load_json(DATA_DIR / "fairness/thresholds_v1.json"), signer,
+            load_validated_thresholds(), signer,
         )
         result = {"snapshot": snapshot.to_dict()}
         if plan is not None:
