@@ -13,6 +13,7 @@ from governedgraph.learning.ranking_pipeline import (
     classify_tier, load_outcome_aggregates, load_thresholds,
 )
 from governedgraph.learning.uplift import evaluate_window
+from governedgraph.learning.segment_watch import segment_watch
 from governedgraph.strategy_service.bootstrap import expert_snapshot
 from governedgraph.strategy_service.snapshot import RankingSnapshot, verify_expert_snapshot, verify_snapshot
 
@@ -105,6 +106,14 @@ def run_stage(stage: str, state: PipelineState, inputs, service, signer) -> Pipe
         state.candidates = [asdict(c) for c in compute_candidates(
             service.catalogue, state.previous, evidence, thresholds, expert_priors=service.priors,
         )]
+        warnings = segment_watch(evidence, thresholds)
+        if warnings:
+            inputs.save_evidence("segment_watch", state.outcome_digest, {"warnings": warnings})
+            from governedgraph.observability import emit
+            for warning in warnings:
+                emit("segment_watch_warning",
+                     event_id=f"segment-watch:{state.outcome_digest}:{warning['strategy_id']}:{warning['dimension']}:{warning['segment']}",
+                     **warning)
     elif stage == "audit":
         state.audit_id = inputs.run_fairness(service, expected_digest=state.outcome_digest)
     elif stage in {"veto", "sign", "tier", "publish"}:

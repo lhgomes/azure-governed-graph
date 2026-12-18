@@ -146,7 +146,7 @@ class BlobLearningInputs:
 
         from azure.core.exceptions import ResourceExistsError
 
-        if kind not in {"tier1", "uplift"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identifier):
+        if kind not in {"tier1", "uplift", "segment_watch"} or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", identifier):
             raise ValueError("invalid learning evidence identity")
         encoded = json.dumps({"watermark": WATERMARK, **payload}, sort_keys=True).encode()
         blob = self.private.get_blob_client("learning-evidence", f"{kind}/{identifier}.json")

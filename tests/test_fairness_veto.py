@@ -12,6 +12,11 @@ def test_audit_reproduces_worked_example():
     assert (w["S2"].overall_fcr_pct, w["S2"].cohort_fcr_pct, w["S2"].gap_pts, w["S2"].breach) == (78.0, 52.0, 26.0, True)
     assert (w["S5"].gap_pts, w["S5"].breach) == (4.0, False)
     assert [v[1] for v in a.vetoes] == ["S2"]
+    s2 = w["S2"]
+    assert s2.gap_ci95_pts == 5.2
+    assert s2.breach_evidence == "clear"
+    watch = {(f.strategy_id, f.cohort): f for f in a.watch}
+    assert (("S3", "75+") in watch)
 
 
 def test_small_cells_are_suppressed(tmp_path):

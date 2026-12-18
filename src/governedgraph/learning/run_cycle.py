@@ -13,6 +13,7 @@ from agent_framework import Executor, WorkflowBuilder, WorkflowContext, handler
 from governedgraph.agents.fairness_explainability import AuditReport
 from governedgraph.learning import assurance_committee
 from governedgraph.learning.pipeline_steps import current_id, previous_rankings
+from governedgraph.learning.segment_watch import segment_watch
 from governedgraph.learning.ranking_pipeline import (
     CandidateRanking, build_snapshot, compute_candidates, load_thresholds,
 )
@@ -72,6 +73,16 @@ def run_cycle(service=None, *, fairness_audit_id: str | None = None,
     def rank() -> None:
         nonlocal candidates
         candidates = compute_candidates(service.catalogue, previous, evidence, thresholds)
+        warnings = segment_watch(evidence, thresholds)
+        if warnings:
+            import hashlib
+            aggregate_digest = hashlib.sha256(inputs.outcome_bytes()).hexdigest()
+            inputs.save_evidence("segment_watch", aggregate_digest, {"warnings": warnings})
+            from governedgraph.observability import emit
+            for warning in warnings:
+                emit("segment_watch_warning",
+                     event_id=f"segment-watch:{aggregate_digest}:{warning['strategy_id']}:{warning['dimension']}:{warning['segment']}",
+                     **warning)
 
     def veto() -> None:
         if audit is None:
