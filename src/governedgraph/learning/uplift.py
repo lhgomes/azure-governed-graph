@@ -48,6 +48,8 @@ class UpliftResult:
     significant: bool
     window_closed: bool
     decision: str  # continue | keep_learning | kill_switch
+    reason: str
+    safety_floor_breached: bool
 
 
 def two_proportion_z(a: ArmOutcome, b: ArmOutcome) -> float:
@@ -57,16 +59,35 @@ def two_proportion_z(a: ArmOutcome, b: ArmOutcome) -> float:
 
 
 def evaluate_uplift(
-    treatment: ArmOutcome, control: ArmOutcome, window_closed: bool, z_crit: float = 1.96
+    treatment: ArmOutcome, control: ArmOutcome, window_closed: bool, z_crit: float,
+    *,
+    safety_floor_fraction: float,
+    safety_z: float,
+    safety_min_interactions_per_arm: int,
 ) -> UpliftResult:
     z = two_proportion_z(treatment, control)
     sig = z > z_crit
-    if sig:
+    safety_floor_breached = False
+    if (treatment.interactions >= safety_min_interactions_per_arm
+            and control.interactions >= safety_min_interactions_per_arm):
+        pt = treatment.fcr
+        pc = control.fcr
+        d = pt - safety_floor_fraction * pc
+        se = math.sqrt(pt * (1 - pt) / treatment.interactions
+                       + (safety_floor_fraction ** 2) * pc * (1 - pc) / control.interactions)
+        safety_floor_breached = d + safety_z * se < 0
+    if safety_floor_breached:
+        decision = "kill_switch"
+        reason = "safety_floor"
+    elif sig:
         decision = "continue"
+        reason = "significant_uplift"
     elif window_closed:
         decision = "kill_switch"
+        reason = "no_uplift_at_window_close"
     else:
         decision = "keep_learning"
+        reason = "window_open"
     return UpliftResult(
         fcr_uplift_pts=round(100 * (treatment.fcr - control.fcr), 2),
         repeat_reduction_pts=round(100 * (control.repeat_rate - treatment.repeat_rate), 2),
@@ -74,6 +95,8 @@ def evaluate_uplift(
         significant=sig,
         window_closed=window_closed,
         decision=decision,
+        reason=reason,
+        safety_floor_breached=safety_floor_breached,
     )
 
 
@@ -87,14 +110,23 @@ def evaluate_window(payload: dict, service) -> dict:
             or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload["window_id"])
             or not isinstance(payload["window_closed"], bool)):
         raise ValueError("invalid governed evaluation-window contract")
-    result = evaluate_uplift(ArmOutcome.from_dict(payload["treatment"]),
-                             ArmOutcome.from_dict(payload["control"]), payload["window_closed"])
+    from governedgraph.learning.ranking_pipeline import load_thresholds
+    thresholds = load_thresholds()
+    result = evaluate_uplift(
+        ArmOutcome.from_dict(payload["treatment"]),
+        ArmOutcome.from_dict(payload["control"]),
+        payload["window_closed"],
+        z_crit=1.96,
+        safety_floor_fraction=thresholds["safety_floor_fraction"],
+        safety_z=thresholds["safety_z"],
+        safety_min_interactions_per_arm=thresholds["safety_min_interactions_per_arm"],
+    )
     if result.decision == "kill_switch":
         service.revert_to_static()
     from governedgraph.observability import emit
 
     emit("graph_uplift", event_id=f"uplift:{payload['window_id']}", window_id=payload["window_id"],
          fcr_uplift_pts=result.fcr_uplift_pts, repeat_reduction_pts=result.repeat_reduction_pts,
-         decision=result.decision)
+         decision=result.decision, reason=result.reason)
     return {"window_id": payload["window_id"], "aggregate_digest": hashlib.sha256(canonical_json(payload)).hexdigest(),
             **asdict(result)}

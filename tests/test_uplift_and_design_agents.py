@@ -8,13 +8,54 @@ from governedgraph.learning.uplift import ArmOutcome, evaluate_uplift
 
 
 def test_kill_switch_when_window_closes_without_uplift():
-    r = evaluate_uplift(ArmOutcome(10000, 7000, 900), ArmOutcome(500, 350, 45), window_closed=True)
+    r = evaluate_uplift(ArmOutcome(10000, 7000, 900), ArmOutcome(500, 350, 45), window_closed=True,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
     assert r.decision == "kill_switch"
+    assert r.reason == "no_uplift_at_window_close"
 
 
 def test_continue_when_significant_uplift():
-    r = evaluate_uplift(ArmOutcome(19000, 14250, 1500), ArmOutcome(1000, 680, 120), window_closed=False)
+    r = evaluate_uplift(ArmOutcome(19000, 14250, 1500), ArmOutcome(1000, 680, 120), window_closed=False,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
     assert r.decision == "continue" and r.fcr_uplift_pts > 0
+    assert r.reason == "significant_uplift"
+
+
+def test_b10_safety_floor_trips_mid_window():
+    r = evaluate_uplift(ArmOutcome(2000, 1100, 100), ArmOutcome(400, 272, 40), window_closed=False,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
+    assert r.decision == "kill_switch"
+    assert r.reason == "safety_floor"
+    assert r.safety_floor_breached
+
+
+def test_b10_no_trip_when_arms_are_equal():
+    r = evaluate_uplift(ArmOutcome(2000, 1360, 100), ArmOutcome(400, 272, 40), window_closed=False,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
+    assert r.decision == "keep_learning"
+    assert r.reason == "window_open"
+    assert not r.safety_floor_breached
+
+
+def test_b10_no_trip_for_a_dip_inside_the_floor():
+    r = evaluate_uplift(ArmOutcome(2000, 1320, 100), ArmOutcome(400, 272, 40), window_closed=False,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
+    assert r.decision == "keep_learning"
+    assert not r.safety_floor_breached
+
+
+def test_b10_no_safety_decision_below_minimum_sample():
+    r = evaluate_uplift(ArmOutcome(150, 60, 10), ArmOutcome(8, 6, 1), window_closed=False,
+                        z_crit=1.96, safety_floor_fraction=0.95, safety_z=2.576,
+                        safety_min_interactions_per_arm=200)
+    assert r.decision == "keep_learning"
+    assert r.reason == "window_open"
+    assert not r.safety_floor_breached
 
 
 def test_adoption_guide_never_recommends_options():
