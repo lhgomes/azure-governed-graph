@@ -1,23 +1,17 @@
 """Plane P2: bounded continuous ranking of already-approved strategies (B5).
 
-Steps per cycle:
-  1. read pseudonymised outcome AGGREGATES (never transcripts, never demographics - B4/B7)
-  2. score each eligible strategy: Bayesian blend of expert prior and observed
-     first-contact resolution; strategies below the minimum sample keep their prior
-  3. reorder within the approved catalogue only, capped by max rank shift per cycle
-  4. hand the candidate to the fairness audit + veto gate (Fairness & Explainability Agent)
-  5. classify the decision tier (Tier 0 auto-publish / Tier 1 Agentic Assurance Committee)
-  6. sign and publish; the control arm keeps the static expert ranking
-
-This module runs in the governed Azure ML pipeline; supplied aggregate paths
-must point to inputs materialized from the isolated learning zone.
+P2 runs in scheduled Azure Container Apps Jobs. It reads pseudonymised outcome
+aggregates, pins strategies with no or thin evidence, and reorders only
+well-evidenced adjacent strategies by bounded confidence swaps. The expert
+order remains the baseline and control arm.
 """
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from governedgraph.common.config import DATA_DIR
@@ -82,13 +76,14 @@ def load_outcome_aggregates(path: Path | None = None, *, catalogue: Catalogue | 
 
 
 def prior_rate(rank: int) -> float:
-    """Expert prior expressed as a pseudo first-contact-resolution rate by prior rank."""
+    """Legacy pseudo-rate helper; it no longer participates in candidate ordering."""
     return max(0.40, 0.70 - 0.02 * (rank - 1))
 
 
 def score_strategies(
     prior_order: list[str], evidence: dict[str, StrategyEvidence], min_sample: int, pseudo_count: int
 ) -> dict[str, float]:
+    """Legacy prior scoring helper; it no longer participates in candidate ordering."""
     scores = {}
     for i, sid in enumerate(prior_order):
         p = prior_rate(i + 1)
@@ -101,12 +96,7 @@ def score_strategies(
 
 
 def bounded_reorder(previous: list[str], scores: dict[str, float], max_shift: int) -> list[str]:
-    """Order by score, but no strategy moves more than ``max_shift`` places per cycle.
-
-    Greedy fill: at each position, a strategy that would otherwise exceed its
-    downward bound is placed first; otherwise the best-scoring strategy whose
-    upward bound allows this position is placed.
-    """
+    """Legacy bounded reorder helper; it no longer participates in candidate ordering."""
     prev_rank = {sid: i for i, sid in enumerate(previous)}
     remaining = list(previous)
     result: list[str] = []
@@ -126,6 +116,61 @@ def max_shift(previous: list[str], new: list[str]) -> int:
     return max((abs(previous.index(s) - new.index(s)) for s in new), default=0)
 
 
+def prob_better(a: StrategyEvidence, b: StrategyEvidence) -> float:
+    """P(a posterior FCR > b posterior FCR) under independent normal approximations."""
+    def posterior(ev: StrategyEvidence) -> tuple[float, float]:
+        alpha = 1 + ev.resolved
+        beta = 1 + ev.interactions - ev.resolved
+        total = alpha + beta
+        mean = alpha / total
+        variance = alpha * beta / (total * total * (total + 1))
+        return mean, variance
+
+    mu_a, var_a = posterior(a)
+    mu_b, var_b = posterior(b)
+    variance = var_a + var_b
+    z = (mu_a - mu_b) / math.sqrt(variance) if variance else 0.0
+    return 0.5 * (1.0 + math.erf(z / math.sqrt(2.0)))
+
+
+def evidence_gated_reorder(
+    previous: list[str],
+    evidence: dict[str, StrategyEvidence],
+    *,
+    min_sample: int,
+    max_shift: int,
+    swap_confidence: float,
+) -> tuple[list[str], list[str]]:
+    """Pin thin evidence and bubble only confidence-backed adjacent swaps."""
+    candidate = list(previous)
+    pinned = [
+        sid for sid in previous
+        if sid not in evidence or evidence[sid].interactions < min_sample
+    ]
+    pinned_set = set(pinned)
+    original = {sid: index for index, sid in enumerate(previous)}
+    while True:
+        swapped = False
+        for index in range(len(candidate) - 1):
+            upper = candidate[index]
+            lower = candidate[index + 1]
+            if upper in pinned_set or lower in pinned_set:
+                continue
+            probability = prob_better(evidence[lower], evidence[upper])
+            if probability < swap_confidence:
+                continue
+            if (abs(original[upper] - (index + 1)) > max_shift
+                    or abs(original[lower] - index) > max_shift):
+                continue
+            candidate[index], candidate[index + 1] = lower, upper
+            log.info("evidence_gated_swap",
+                     extra={"strategy_upper": upper, "strategy_lower": lower, "probability": round(probability, 6)})
+            swapped = True
+        if not swapped:
+            break
+    return candidate, pinned
+
+
 @dataclass
 class CandidateRanking:
     request_key: str
@@ -133,6 +178,7 @@ class CandidateRanking:
     candidate: list[str]
     scores: dict[str, float]
     shift: int
+    pinned: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, payload: dict) -> "CandidateRanking":
@@ -147,11 +193,7 @@ def compute_candidates(
     *,
     expert_priors: dict | None = None,
 ) -> list[CandidateRanking]:
-    """Bounded ranking using the immutable expert prior as the Bayesian baseline.
-
-    Without a mature, minimum-size sample, keep the preceding learned order.
-    Never infer an improvement from missing feedback.
-    """
+    """Evidence-gated adjacent ranking starting from the immutable expert baseline."""
     priors = expert_priors if expert_priors is not None else load_json(DATA_DIR / "catalogue" / "expert_priors_v1.json")
     if not isinstance(priors, dict):
         raise TypeError("approved expert priors must be an object")
@@ -169,19 +211,21 @@ def compute_candidates(
                 or any(sid not in approved for sid in prev)):
             raise ValueError(f"{key_id}: expert priors do not cover the approved previous ranking")
         observed = evidence.get(key_id, {})
-        prior_scores = score_strategies(
-            prior_order, observed, thresholds["min_sample_per_strategy"], thresholds["prior_pseudo_count"],
+        candidate, pinned = evidence_gated_reorder(
+            prev,
+            observed,
+            min_sample=thresholds["min_sample_per_strategy"],
+            max_shift=thresholds["max_rank_shift_per_cycle"],
+            swap_confidence=thresholds["swap_confidence"],
         )
-        scores = {sid: prior_scores[sid] for sid in prev}
-        has_evidence = any(
-            sid in observed and observed[sid].interactions >= thresholds["min_sample_per_strategy"]
-            for sid in prev
-        )
-        candidate = (bounded_reorder(prev, scores, thresholds["max_rank_shift_per_cycle"])
-                     if has_evidence else list(prev))
+        scores = {}
+        for sid in prev:
+            ev = observed.get(sid)
+            if ev is not None and ev.interactions:
+                scores[sid] = round((1 + ev.resolved) / (2 + ev.interactions), 4)
         if set(candidate) != set(prev):
             raise ValueError("ranking may never add or remove strategies (B5)")
-        out.append(CandidateRanking(key_id, prev, candidate, scores, max_shift(prev, candidate)))
+        out.append(CandidateRanking(key_id, prev, candidate, scores, max_shift(prev, candidate), pinned))
     return out
 
 
@@ -210,4 +254,25 @@ def build_snapshot(
 
 
 def load_thresholds(path: Path | None = None) -> dict:
-    return load_json(path or DATA_DIR / "fairness" / "thresholds_v1.json")
+    thresholds = load_json(path or DATA_DIR / "fairness" / "thresholds_v1.json")
+    required = (
+        "swap_confidence", "safety_floor_fraction", "safety_z",
+        "safety_min_interactions_per_arm", "cohort_ci_z",
+        "segment_warning_gap_pts", "segment_warning_z", "segment_min_interactions",
+    )
+    for key in required:
+        if key not in thresholds:
+            raise ValueError(f"missing threshold: {key}")
+    if not (0.5 <= thresholds["swap_confidence"] < 1):
+        raise ValueError("swap_confidence out of range")
+    if not (0 < thresholds["safety_floor_fraction"] <= 1):
+        raise ValueError("safety_floor_fraction out of range")
+    for key in ("safety_z", "cohort_ci_z", "segment_warning_z"):
+        if thresholds[key] <= 0:
+            raise ValueError(f"{key} out of range")
+    if thresholds["segment_warning_gap_pts"] <= 0:
+        raise ValueError("segment_warning_gap_pts out of range")
+    for key in ("safety_min_interactions_per_arm", "segment_min_interactions"):
+        if thresholds[key] < 1:
+            raise ValueError(f"{key} out of range")
+    return thresholds
